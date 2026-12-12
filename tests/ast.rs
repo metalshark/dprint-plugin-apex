@@ -683,3 +683,29 @@ fn predicate_binds_respect_query_and_apex_boundaries() {
     assert_eq!(query.subqueries().count(), 1);
     assert_eq!(query.clauses().last().unwrap().bind().unwrap().text(), "n");
 }
+
+#[test]
+fn class_initializers_and_property_bodies() {
+    let src = "class C { { x = 1; } static { y = 2; } Integer x { get { return z; } set { z = value; } } }";
+    let ast = Ast::parse(src, "cls").unwrap();
+    let class = ast.declarations().next().unwrap();
+    let members: Vec<_> = class.members().collect();
+    assert_eq!(members.len(), 3);
+    assert_eq!(members[0].kind, D::InstanceInitializer);
+    assert_eq!(
+        members[0].statements().next().unwrap().syntax.text(),
+        "x = 1;"
+    );
+    assert_eq!(members[1].kind, D::StaticInitializer);
+    assert_eq!(
+        members[1].statements().next().unwrap().syntax.text(),
+        "y = 2;"
+    );
+    assert_eq!(
+        members[2]
+            .members()
+            .map(|a| a.statements().next().unwrap().syntax.text())
+            .collect::<Vec<_>>(),
+        ["return z;", "z = value;"]
+    );
+}

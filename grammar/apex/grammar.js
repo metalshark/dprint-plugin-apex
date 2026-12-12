@@ -670,12 +670,14 @@ module.exports = grammar({
         $.class_declaration,
         $.interface_declaration,
         $.enum_declaration,
-        $.block,
+        $.instance_initializer,
         $.static_initializer,
         $.constructor_declaration,
       ),
 
-    static_initializer: ($) => seq(ci("static"), $.block),
+    instance_initializer: ($) => field("body", $.block),
+
+    static_initializer: ($) => seq(ci("static"), field("body", $.block)),
 
     constructor_declaration: ($) =>
       seq(
@@ -716,7 +718,7 @@ module.exports = grammar({
         optional($.modifiers),
         field("type", $._unannotated_type),
         $._variable_declarator_list,
-        choice($.accessor_list, ";"),
+        choice(field("body", $.accessor_list), ";"),
       ),
 
     interface_declaration: ($) =>

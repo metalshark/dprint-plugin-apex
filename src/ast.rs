@@ -168,6 +168,7 @@ view!(Declaration, DeclarationKind, declaration,
     Accessor => "accessor_declaration",
     Parameter => "formal_parameter",
     Local => "local_variable_declaration",
+    InstanceInitializer => "instance_initializer",
     StaticInitializer => "static_initializer",
     Variable => "variable_declarator",
     Annotation => "annotation",
@@ -242,7 +243,7 @@ impl<'a> Declaration<'a> {
             .or_else(|| self.syntax.field("accessor"))
     }
     pub fn is_property(self) -> bool {
-        self.kind == DeclarationKind::Field && self.syntax.child("accessor_list").is_some()
+        self.kind == DeclarationKind::Field && self.body().is_some()
     }
     pub fn initializer(self) -> Option<Expression<'a>> {
         self.syntax.field("value")?.expression()
@@ -251,10 +252,7 @@ impl<'a> Declaration<'a> {
         self.syntax.field("type")
     }
     pub fn body(self) -> Option<Syntax<'a>> {
-        self.syntax
-            .field("body")
-            .or_else(|| self.syntax.child("accessor_list"))
-            .or_else(|| self.syntax.child("block"))
+        self.syntax.field("body")
     }
     pub fn members(self) -> impl Iterator<Item = Self> {
         self.body()
