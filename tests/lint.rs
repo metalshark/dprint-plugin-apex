@@ -92,6 +92,10 @@ fn doc_validation_and_semantic_warnings() {
         ),
         ("class X{/** @param */ X(String p){}}", 1),
         (
+            "class X{/** @param B second\n * @param c third\n * @param a first\n * @param b duplicate */ X(String a, String b, String c){}}",
+            2,
+        ),
+        (
             "class X{/** {@literal\n * @param fake\n * } */ void f(){}}",
             0,
         ),
