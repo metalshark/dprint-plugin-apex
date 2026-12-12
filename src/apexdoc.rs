@@ -79,11 +79,17 @@ fn content(line: &str) -> &str {
     line.strip_prefix(' ').unwrap_or(line).trim_end()
 }
 
+// Borrow each line from the original comment so byte ranges stay exact.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split_terminator('\n')
+        .flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r'))
+}
+
 fn clean(text: &str) -> String {
-    if !text.contains('\n') {
+    if !text.contains(['\r', '\n']) {
         return text.trim().to_owned();
     }
-    let mut lines = text.lines();
+    let mut lines = lines(text);
     let mut out = String::with_capacity(text.len());
     out.push_str(lines.next().unwrap_or_default().trim_end());
     for line in lines {
@@ -170,8 +176,7 @@ impl<'a> ApexDoc<'a> {
         let inline: Vec<_> = inline_tags(body, origin).collect();
         // An apparent block tag inside a multi-line literal or example is text.
         let mut spans = inline.iter().peekable();
-        let mut starts = body
-            .lines()
+        let mut starts = lines(body)
             .filter_map(|line| {
                 let tail = content(line).trim_start().strip_prefix('@')?;
                 let start = offset(tail) - 1;
@@ -198,17 +203,13 @@ impl<'a> ApexDoc<'a> {
             let raw_tag = body[start..end].trim_end();
             let kind = BlockKind::from_name(name);
             let rest = &raw_tag[1 + name.len()..];
+            let first = || lines(rest).next().map(str::trim);
             let subject = match kind {
-                BlockKind::Group => rest.lines().next().map(str::trim).filter(|s| !s.is_empty()),
-                BlockKind::Param | BlockKind::Throws => rest
-                    .lines()
-                    .next()
-                    .and_then(|s| s.split_whitespace().next()),
-                BlockKind::See => rest
-                    .lines()
-                    .next()
-                    .and_then(|line| reference(line.trim()))
-                    .map(|(target, _)| target),
+                BlockKind::Group => first().filter(|s| !s.is_empty()),
+                BlockKind::Param | BlockKind::Throws => {
+                    first().and_then(|s| s.split_whitespace().next())
+                }
+                BlockKind::See => first().and_then(reference).map(|(target, _)| target),
                 _ => None,
             };
             let subject_range = subject.map(|s| origin + offset(s)..origin + offset(s) + s.len());
@@ -362,8 +363,10 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
                 return (code[..i].trim_end().len(), false);
             }
         }
-        if ch == '\n' && (recovery.is_none() || comment_end.is_some()) {
-            let next = content(code[i + 1..].split('\n').next().unwrap_or_default()).trim_start();
+        let newline = ch == '\n' || ch == '\r' && !code[i + 1..].starts_with('\n');
+        if newline && (recovery.is_none() || comment_end.is_some()) {
+            let next =
+                content(code[i + 1..].split(['\r', '\n']).next().unwrap_or_default()).trim_start();
             if let Some(name) = next
                 .strip_prefix('@')
                 .map(tag_name)
@@ -393,7 +396,7 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
             if ch == '}' && depth == 0 {
                 comment_end.get_or_insert(i);
             }
-            comment = ch != '\n';
+            comment = !newline;
             continue;
         }
         match ch {
@@ -433,7 +436,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
         if let Ok(formatted) = format_text(&tag.content, "apex", &options) {
             rendered.push_str(&raw[pos..tag.range.start]);
             let formatted = formatted.trim_end().replace('\n', "\n * ");
-            let sep = if formatted.contains('\n') || raw[tag.range.clone()].contains('\n') {
+            let sep = if formatted.contains('\n') || raw[tag.range.clone()].contains(['\r', '\n']) {
                 "\n"
             } else {
                 " "
@@ -451,7 +454,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
     if rendered.is_empty() {
         return raw.into();
     }
-    if !raw.contains('\n') && !rendered.contains('\n') {
+    if !raw.contains(['\r', '\n']) && !rendered.contains('\n') {
         return format!("/** {rendered} */");
     }
     let mut out = String::with_capacity(raw.len());

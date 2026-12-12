@@ -736,3 +736,18 @@ fn visit_stays_within_the_selected_subtree_in_preorder() {
         ]
     );
 }
+
+#[test]
+fn apexdoc_mixed_line_endings_preserve_source_ranges() {
+    let raw = "/** Résumé\r * @group API Helpers\r * More\r\n * @example {@code // note\r * Integer n=1; }\r * @param key Record\n * @return Done\r */";
+    let doc = ApexDoc::parse(raw).unwrap();
+    assert_eq!(doc.description, "Résumé");
+    assert_eq!(doc.tags[0].subject, Some("API Helpers"));
+    assert_eq!(doc.tags[0].description, "More");
+    assert_eq!(doc.inline[0].content, "// note\nInteger n=1;");
+    assert!(doc.inline[0].closed);
+    let key = doc.parameter("key").unwrap();
+    assert_eq!(&raw[key.subject_range.clone().unwrap()], "key");
+    assert_eq!(&raw[key.range.clone()], "@param key Record");
+    assert_eq!(doc.tags.last().unwrap().description, "Done");
+}

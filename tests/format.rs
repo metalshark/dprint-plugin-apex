@@ -267,7 +267,9 @@ fn file_limit_counts_whitespace_and_utf8_bom() {
 #[test]
 fn comment_placement_across_line_endings() {
     let expected = "class C {\n  Integer a; // trailing\n\n  // next\n  Integer b;\n  /* own */\n  Integer c;\n}\n";
+    let doc = "/**\n * Résumé\n * @param key Record\n * @return Done\n */\nclass C {}\n";
     for ending in ["\r", "\n", "\r\n"] {
+        check(&doc.replace('\n', ending), "cls", doc);
         check(&expected.replace('\n', ending), "cls", expected);
     }
     check(
