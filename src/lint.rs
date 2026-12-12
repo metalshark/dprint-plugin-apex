@@ -68,7 +68,7 @@ impl LintHandler<Configuration> for Apex {
                         LanguageInfo::new(id, id.to_uppercase())
                             .with_file_extensions(vec![id.into()])
                     })
-                    .to_vec(),
+                    .into(),
             )
             .with_rules(
                 RULES

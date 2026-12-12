@@ -82,7 +82,7 @@ impl SyncPluginHandler<Configuration> for Apex {
             file_matching: FileMatchingInfo {
                 file_extensions: ["cls", "trigger", "apex", "soql", "sosl"]
                     .map(String::from)
-                    .to_vec(),
+                    .into(),
                 file_names: vec![],
                 additive: false,
             },
@@ -93,8 +93,10 @@ impl SyncPluginHandler<Configuration> for Apex {
             name: env!("CARGO_PKG_NAME").into(),
             version: env!("CARGO_PKG_VERSION").into(),
             config_key: "apex".into(),
-            help_url: String::new(),
-            config_schema_url: String::new(),
+            help_url: concat!(env!("CARGO_PKG_REPOSITORY"), "#formatting").into(),
+            config_schema_url:
+                "https://raw.githubusercontent.com/metalshark/dprint-plugin-apex/main/schema.json"
+                    .into(),
             update_url: None,
             supports_range_formatting: false,
             skip_stable_format: false,
