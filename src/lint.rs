@@ -1,7 +1,7 @@
 use crate::{
     Apex, Configuration,
     apexdoc::{BlockKind, InlineKind},
-    ast::{Declaration, DeclarationKind, Syntax},
+    ast::{Declaration, DeclarationKind, Expression, ExpressionKind, Syntax},
     syntax,
 };
 use biome_plugin_sdk::{AnalysisInput, LintHandler, types::*};
@@ -182,22 +182,10 @@ impl LintHandler<Configuration> for Apex {
                     let Some(call) = Syntax::new(n, text).expression() else {
                         continue;
                     };
-                    let (Some(receiver), Some(method)) = (call.receiver(), call.name()) else {
+                    let Some(rule) = call_rule(call, in_loop) else {
                         continue;
                     };
-                    let obj = receiver.syntax.text();
-                    let name = method.text();
-                    if obj.eq_ignore_ascii_case("system") && name.eq_ignore_ascii_case("debug") {
-                        2
-                    } else if obj.eq_ignore_ascii_case("database") && in_loop {
-                        match name.to_ascii_lowercase().as_str() {
-                            "query" | "querywithbinds" | "countquery" | "countquerywithbinds" => 0,
-                            "insert" | "update" | "delete" | "upsert" | "undelete" | "merge" => 1,
-                            _ => continue,
-                        }
-                    } else {
-                        continue;
-                    }
+                    rule
                 }
                 "before_undelete" if enabled[5] => {
                     report(
@@ -238,6 +226,74 @@ impl LintHandler<Configuration> for Apex {
             .root_node()
             .to_sexp())
     }
+}
+
+fn call_rule(call: Expression, in_loop: bool) -> Option<usize> {
+    let receiver = call.receiver()?;
+    let name = call.name()?.text();
+    let obj = match receiver.kind {
+        ExpressionKind::Name => receiver.syntax.text(),
+        ExpressionKind::Field
+            if receiver
+                .receiver()?
+                .syntax
+                .text()
+                .eq_ignore_ascii_case("System") =>
+        {
+            receiver.name()?.text()
+        }
+        _ => return None,
+    };
+    if obj.eq_ignore_ascii_case("System") && name.eq_ignore_ascii_case("debug") {
+        return Some(2);
+    }
+    if !in_loop {
+        return None;
+    }
+
+    let matches = |names: &[&str]| names.iter().any(|n| name.eq_ignore_ascii_case(n));
+    if obj.eq_ignore_ascii_case("Search") {
+        return matches(&["find", "query"]).then_some(0);
+    }
+    if !obj.eq_ignore_ascii_case("Database") {
+        return None;
+    }
+    if matches(&[
+        "query",
+        "queryWithBinds",
+        "countQuery",
+        "countQueryWithBinds",
+        "getQueryLocator",
+        "getQueryLocatorWithBinds",
+        "getCursor",
+        "getCursorWithBinds",
+        "getPaginationCursor",
+        "getPaginationCursorWithBinds",
+    ]) {
+        // The query_expression visitor reports a literal at its own span.
+        let mut arg = call.arguments().next()?;
+        while arg.kind == ExpressionKind::Group {
+            arg = arg.operand()?;
+        }
+        return (arg.kind != ExpressionKind::Query).then_some(0);
+    }
+    matches(&[
+        "insert",
+        "update",
+        "delete",
+        "upsert",
+        "undelete",
+        "merge",
+        "convertLead",
+        "emptyRecycleBin",
+        "insertAsync",
+        "updateAsync",
+        "deleteAsync",
+        "insertImmediate",
+        "updateImmediate",
+        "deleteImmediate",
+    ])
+    .then_some(1)
 }
 
 fn loop_range(n: Node) -> Option<Range<usize>> {

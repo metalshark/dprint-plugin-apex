@@ -163,3 +163,69 @@ fn reserved_name_diagnostic_targets_only_the_declaration() {
     assert_eq!(&src[range.start() as usize..range.end() as usize], "UpDaTe");
     assert!(!lint("account.update();", &LintRequest::default()).has_errors);
 }
+
+#[test]
+fn repeated_dynamic_queries_and_database_writes() {
+    let src = "for (Account a : Database.query(q)) {
+        System /* scope */ .Database.getQueryLocator(q);
+        Database.getCursorWithBinds(q, bindings, mode);
+        Database.getPaginationCursor(q);
+        Search.find(q);
+        SYSTEM.Search.QuErY(q);
+        Database.insertImmediate(a);
+        System.Database.updateAsync(a, callback);
+        Database.convertLead(lead);
+        Database.emptyRecycleBin(ids);
+        my.Database.query(q);
+        service.Search.find(q);
+        Database.getAsyncSaveResult(token);
+    } Search.query(q);";
+    for (rule, expected) in [
+        (
+            "noQueryInLoop",
+            &[
+                "System /* scope */ .Database.getQueryLocator(q)",
+                "Database.getCursorWithBinds(q, bindings, mode)",
+                "Database.getPaginationCursor(q)",
+                "Search.find(q)",
+                "SYSTEM.Search.QuErY(q)",
+            ][..],
+        ),
+        (
+            "noDmlInLoop",
+            &[
+                "Database.insertImmediate(a)",
+                "System.Database.updateAsync(a, callback)",
+                "Database.convertLead(lead)",
+                "Database.emptyRecycleBin(ids)",
+            ][..],
+        ),
+    ] {
+        let mut req = LintRequest::new(1);
+        req.only = vec![format!("performance/{rule}")];
+        let result = lint(src, &req);
+        assert!(!result.has_errors);
+        let spans: Vec<_> = result
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let r = d.range.unwrap();
+                &src[r.start() as usize..r.end() as usize]
+            })
+            .collect();
+        assert_eq!(spans, expected);
+    }
+}
+
+#[test]
+fn query_locator_does_not_double_report_inline_queries() {
+    let src = "while (ok) { Database.getQueryLocator(([SELECT Id FROM Account])); }";
+    let result = lint(src, &LintRequest::default());
+    assert!(!result.has_errors);
+    assert_eq!(result.diagnostics.len(), 1);
+    let r = result.diagnostics[0].range.unwrap();
+    assert_eq!(
+        &src[r.start() as usize..r.end() as usize],
+        "[SELECT Id FROM Account]"
+    );
+}

@@ -50,8 +50,8 @@ The following rules report warnings. They inspect syntax and do not resolve symb
 
 | Rule | Checks |
 | --- | --- |
-| `performance/noQueryInLoop` | Embedded queries and common Database query calls in repeated code. A query supplying a for-each loop is evaluated outside that loop. |
-| `performance/noDmlInLoop` | DML statements and common Database DML calls in loops |
+| `performance/noQueryInLoop` | Embedded queries, dynamic Search calls and Database queries, cursors and query locators in repeated code. A query supplying a for-each loop is evaluated outside that loop. |
+| `performance/noDmlInLoop` | DML statements and Database writes in loops, including async and immediate operations |
 | `suspicious/noDebug` | Calls to System.debug |
 | `correctness/noUnknownApexDocParam` | ApexDoc @param names against the next method or constructor signature |
 | `correctness/noInvalidApexDoc` | Duplicate or out-of-order parameters, inappropriate returns, missing subjects and malformed inline tags |
