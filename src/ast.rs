@@ -152,10 +152,22 @@ impl<'a> TypeRef<'a> {
             .flat_map(Syntax::children)
             .filter_map(Syntax::type_ref)
     }
+    /// Number of bracket pairs on this type, excluding generic arguments.
+    pub fn array_rank(self) -> usize {
+        self.syntax.field("dimensions").map_or(0, bracket_count)
+    }
     pub fn element(self) -> Option<Self> {
         self.syntax.field("element")?.type_ref()
     }
 }
+fn bracket_count(dimensions: Syntax) -> usize {
+    dimensions
+        .node
+        .children(&mut dimensions.node.walk())
+        .filter(|child| child.kind() == "[")
+        .count()
+}
+
 view!(Declaration, DeclarationKind, declaration,
     Class => "class_declaration",
     Interface => "interface_declaration",
@@ -399,6 +411,19 @@ impl<'a> Expression<'a> {
             self.syntax.field("array")?.expression()?,
             self.syntax.field("index")?.expression()?,
         ))
+    }
+    /// One entry per array dimension in source order. Empty brackets yield None.
+    pub fn array_dimensions(self) -> impl Iterator<Item = Option<Self>> {
+        self.syntax
+            .named_children(Some("dimensions"))
+            .flat_map(|dim| {
+                let (size, count) = if dim.kind() == "dimensions_expr" {
+                    (dim.children().find_map(Syntax::expression), 1)
+                } else {
+                    (None, bracket_count(dim))
+                };
+                std::iter::repeat_n(size, count)
+            })
     }
     pub fn entries(self) -> impl Iterator<Item = (Option<Self>, Self)> {
         self.syntax

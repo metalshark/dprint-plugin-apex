@@ -113,6 +113,8 @@ A whole options object can be bound with `SET OPTIONS :opts`. Standalone and emb
 
 The [Rust AST and runnable example](src/ast.rs) use borrowed views over one Tree-sitter tree. Start with `Ast::parse(source, extension)`. Use `declarations()` for Apex types and triggers, `statements()` for scripts and `query()` for standalone SOQL or SOSL. The views expose generic and array types, annotations, loop fields, branches, switch patterns, exceptions, collection entries and DML modes.
 
+For arrays, `TypeRef::array_rank()` counts declared dimensions. `Expression::array_dimensions()` yields one optional size per bracket pair in source order. For example, `new Integer[5][]` yields the expression `5` followed by `None`. Use `entries()` for initializer values.
+
 Constructor statements include explicit `this(...)` and `super(...)` calls in source order. Use `constructor_target()` and `constructor_arguments()` to inspect them.
 
 For a query, clause or predicate, `binds()` returns expressions in source order within the current query scope. Visit `subqueries()` for child scopes or use `all_binds()` to include every nested bind in source order. A clause’s `bind()` returns only a direct argument such as `SET OPTIONS :opts`. Use `predicate()` for filter trees and `returning()` for object-specific SOSL fields and clauses.

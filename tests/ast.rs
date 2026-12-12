@@ -765,3 +765,29 @@ fn class_literals_expose_their_referenced_types() {
     }
     assert_eq!(args.next().unwrap().kind, ExpressionKind::Field);
 }
+
+#[test]
+fn array_dimensions_and_values_are_distinct() {
+    let src = "Integer[/* [ */][] a = new Integer[rows.size()][/* size */ cols + 1]; Integer[] b = new Integer[]{1,2,3}; Integer[][][] c = new Integer[5][][];";
+    let ast = Ast::parse(src, "apex").unwrap();
+    let mut locals = ast.statements().map(|s| s.syntax.declaration().unwrap());
+    for (expected, values) in [
+        (vec![Some("rows.size()"), Some("cols + 1")], 0),
+        (vec![None], 3),
+        (vec![Some("5"), None, None], 0),
+    ] {
+        let local = locals.next().unwrap();
+        assert_eq!(
+            local.ty().unwrap().type_ref().unwrap().array_rank(),
+            expected.len()
+        );
+        let new = local.variables().next().unwrap().initializer().unwrap();
+        assert_eq!(
+            new.array_dimensions()
+                .map(|size| size.map(|e| e.syntax.text()))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(new.entries().count(), values);
+    }
+}
