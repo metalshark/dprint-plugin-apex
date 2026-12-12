@@ -225,10 +225,15 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
     None
 }
 
-pub(crate) fn parse_tree(text: &str) -> Result<Tree, String> {
-    if text.len() > 4 * 1024 * 1024 {
+pub(crate) fn check_size(bytes: usize) -> Result<(), String> {
+    if bytes > 4 * 1024 * 1024 {
         return Err("File exceeds 4 MiB".into());
     }
+    Ok(())
+}
+
+pub(crate) fn parse_tree(text: &str) -> Result<Tree, String> {
+    check_size(text.len())?;
     let mut parser = Parser::new();
     // SAFETY: build.rs links the generated Tree-sitter language constructor.
     let lang = unsafe { LanguageFn::from_raw(tree_sitter_apex) };

@@ -3,14 +3,11 @@ use dprint_core::configuration::resolve_new_line_kind;
 use tree_sitter::{Node, TreeCursor};
 
 pub fn format_text(source: &str, ext: &str, config: &Configuration) -> Result<String, String> {
-    let bom = source.starts_with('\u{feff}');
+    syntax::check_size(source.len())?;
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let bom = &source[..source.len() - text.len()];
     if text.trim().is_empty() {
-        return Ok(if bom {
-            "\u{feff}".into()
-        } else {
-            String::new()
-        });
+        return Ok(bom.into());
     }
     let tree = syntax::validated_tree(text, ext)?;
     let root = tree.root_node();
@@ -36,14 +33,13 @@ pub fn format_text(source: &str, ext: &str, config: &Configuration) -> Result<St
     }
     // Reparse every changed output. Identical bytes already have a validated tree.
     if out != text {
+        syntax::check_size(bom.len() + out.len())?;
         let check = syntax::parse(&out, ext)?;
         if check.root_node().has_error() || !equivalent(root, check.root_node(), text, &out) {
             return Err("Formatting changed the syntax tree. File left unchanged.".into());
         }
     }
-    if bom {
-        out.insert(0, '\u{feff}')
-    }
+    out.insert_str(0, bom);
     Ok(out)
 }
 
