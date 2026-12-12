@@ -229,3 +229,27 @@ fn query_locator_does_not_double_report_inline_queries() {
         "[SELECT Id FROM Account]"
     );
 }
+
+#[test]
+fn selections_include_missing_tokens_at_their_edges() {
+    for (src, suffix) in [
+        ("// é\nclass A { Integer i;", ""),
+        ("class A { Integer i }", " }"),
+    ] {
+        let point = src.strip_suffix(suffix).unwrap().len() as u32;
+        let req = LintRequest::new(1);
+        let full = lint(src, &req);
+        assert_eq!(full.diagnostics.len(), 1);
+        assert_eq!(full.diagnostics[0].range, ByteRange::new(point, point));
+        let selected = |start, end| {
+            lint(
+                src,
+                &req.clone()
+                    .with_ranges(vec![ByteRange::new(start, end).unwrap()]),
+            )
+        };
+        assert_eq!(selected(0, point), full);
+        assert_eq!(selected(point, src.len() as u32), full);
+        assert!(selected(0, point - 1).diagnostics.is_empty());
+    }
+}

@@ -123,8 +123,9 @@ impl LintHandler<Configuration> for Apex {
             };
             if !req.ranges.is_empty()
                 && !req.ranges.iter().any(|r| {
-                    if r.start() == r.end() {
-                        (span.start()..=span.end()).contains(&r.start())
+                    // Cursors and missing tokens are points on either edge.
+                    if r.start() == r.end() || span.start() == span.end() {
+                        r.start() <= span.end() && span.start() <= r.end()
                     } else {
                         r.start() < span.end() && span.start() < r.end()
                     }
