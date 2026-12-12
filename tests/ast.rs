@@ -751,3 +751,17 @@ fn apexdoc_mixed_line_endings_preserve_source_ranges() {
     assert_eq!(&raw[key.range.clone()], "@param key Record");
     assert_eq!(doc.tags.last().unwrap().description, "Done");
 }
+
+#[test]
+fn class_literals_expose_their_referenced_types() {
+    let src = "useType(Account.class, ns.Outer.Inner.CLASS, List<String>.class, Integer[].class, obj.className);";
+    let ast = Ast::parse(src, "apex").unwrap();
+    let call = ast.statements().next().unwrap().expression().unwrap();
+    let mut args = call.arguments();
+    for name in ["Account", "ns.Outer.Inner", "List<String>", "Integer[]"] {
+        let literal = args.next().unwrap();
+        assert_eq!(literal.kind, ExpressionKind::Literal);
+        assert_eq!(literal.type_ref().unwrap().syntax.text(), name);
+    }
+    assert_eq!(args.next().unwrap().kind, ExpressionKind::Field);
+}
