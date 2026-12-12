@@ -13,6 +13,7 @@ pub fn format_text(source: &str, ext: &str, config: &Configuration) -> Result<St
     let root = tree.root_node();
     let mut printer = Printer {
         cursor: root.walk(),
+        width_parents: Vec::new(),
         out: String::with_capacity(text.len() + 1),
         text,
         config,
@@ -123,6 +124,7 @@ fn movable(node: Node, text: &str) -> bool {
 
 struct Printer<'a, 'tree> {
     cursor: TreeCursor<'tree>,
+    width_parents: Vec<&'tree str>,
     text: &'a str,
     config: &'a Configuration,
     unit: String,
@@ -219,12 +221,12 @@ impl<'tree> Printer<'_, 'tree> {
                     .is_some()
             || (args || k == "subquery" || collection)
                 && (children.iter().any(|n| n.kind() == "line_comment")
-                    || !fits(node, self.text, width.saturating_sub(column)));
+                    || !self.fits(node, width.saturating_sub(column)));
         let fields = matches!(k, "select_clause" | "returning_clause")
             && children.iter().any(|n| n.kind() == ",")
-            && !fits(node, self.text, width.saturating_sub(column));
+            && !self.fits(node, width.saturating_sub(column));
         let conditions = matches!(k, "and_expression" | "or_expression")
-            && !fits(node, self.text, width.saturating_sub(column));
+            && !self.fits(node, width.saturating_sub(column));
         // Only direct System and Schema qualifiers identify platform types.
         // A custom namespace or nested class may use the same names.
         let custom_scope = k == "scoped_type_identifier" && {
@@ -313,6 +315,46 @@ impl<'tree> Printer<'_, 'tree> {
         }
         col
     }
+
+    // Stop as soon as the group exceeds its budget. A cursor keeps even
+    // very long binary chains off the Wasm call stack.
+    fn fits(&mut self, node: Node<'tree>, mut remaining: usize) -> bool {
+        let cursor = &mut self.cursor;
+        let parents = &mut self.width_parents;
+        cursor.reset(node);
+        parents.clear();
+        loop {
+            let current = cursor.node();
+            if cursor.goto_first_child() {
+                parents.push(current.kind());
+                continue;
+            }
+            let len = self.text[current.byte_range()]
+                .chars()
+                .take(remaining.saturating_add(1))
+                .count();
+            if len > remaining {
+                return false;
+            }
+            remaining -= len;
+            loop {
+                let previous = cursor.node();
+                if cursor.goto_next_sibling() {
+                    if !tight(parents.last().unwrap(), previous, cursor.node(), self.text) {
+                        if remaining == 0 {
+                            return false;
+                        }
+                        remaining -= 1;
+                    }
+                    break;
+                }
+                if !cursor.goto_parent() || cursor.node() == node {
+                    return true;
+                }
+                parents.pop();
+            }
+        }
+    }
 }
 
 fn advance(column: usize, part: &str) -> usize {
@@ -340,44 +382,6 @@ fn layout_children<'tree>(node: Node<'tree>, cursor: &mut TreeCursor<'tree>) -> 
             if !cursor.goto_parent() || cursor.node() == node {
                 return children;
             }
-        }
-    }
-}
-
-// Stop as soon as the group exceeds its budget. A cursor keeps even
-// very long binary chains off the Wasm call stack.
-fn fits(node: Node, text: &str, mut remaining: usize) -> bool {
-    let mut cursor = node.walk();
-    let mut parents = Vec::new();
-    loop {
-        let current = cursor.node();
-        if cursor.goto_first_child() {
-            parents.push(current.kind());
-            continue;
-        }
-        let len = text[current.byte_range()]
-            .chars()
-            .take(remaining.saturating_add(1))
-            .count();
-        if len > remaining {
-            return false;
-        }
-        remaining -= len;
-        loop {
-            let previous = cursor.node();
-            if cursor.goto_next_sibling() {
-                if !tight(parents.last().unwrap(), previous, cursor.node(), text) {
-                    if remaining == 0 {
-                        return false;
-                    }
-                    remaining -= 1;
-                }
-                break;
-            }
-            if !cursor.goto_parent() || cursor.node() == node {
-                return true;
-            }
-            parents.pop();
         }
     }
 }

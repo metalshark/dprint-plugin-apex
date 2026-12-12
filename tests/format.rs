@@ -283,3 +283,16 @@ fn comment_placement_across_line_endings() {
         "Integer a;\n\n// next\nInteger b;\n",
     );
 }
+
+#[test]
+fn width_checks_reset_after_wrapping_outer_arguments() {
+    let cfg = Configuration {
+        line_width: 20,
+        ..Configuration::default()
+    };
+    let source = "outer(inner(a,b),other(c,d));shortCall(x,y);";
+    let expected = "outer(\n  inner(a, b),\n  other(c, d)\n);\nshortCall(x, y);\n";
+    for input in [source, expected] {
+        assert_eq!(format_text(input, "apex", &cfg).unwrap(), expected);
+    }
+}
