@@ -613,11 +613,17 @@ fn unclosed_examples_leave_following_block_tags_visible() {
 
 #[test]
 fn multiline_example_ends_before_documented_braces() {
-    let raw = "/** @example {@code\n *   Integer i=1; // result}\n * @return The } character\n */";
-    let doc = ApexDoc::parse(raw).unwrap();
-    assert_eq!(doc.inline[0].content, "Integer i=1; // result");
-    assert_eq!(doc.tags[1].kind, BlockKind::Return);
-    assert_eq!(doc.tags[1].description, "The } character");
+    for sample in [
+        "Integer i=1; // result",
+        "@IsTest class Sample {} // result",
+    ] {
+        let raw =
+            format!("/** @example {{@code\n *   {sample}}}\n * @return The }} character\n */");
+        let doc = ApexDoc::parse(&raw).unwrap();
+        assert_eq!(doc.inline[0].content, sample);
+        assert_eq!(doc.tags[1].kind, BlockKind::Return);
+        assert_eq!(doc.tags[1].description, "The } character");
+    }
 }
 
 #[test]
