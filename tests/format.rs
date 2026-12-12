@@ -244,3 +244,22 @@ fn qualified_types_preserve_custom_names_and_normalize_platform_types() {
         "List<myPkg.account> rows;\ntest.Outer.contact value;\nmyPkg.list<String> items;\nSystem.String label = 'myPkg.account';\nSchema.Account record;\nAccount other;\n",
     );
 }
+
+#[test]
+fn file_limit_counts_whitespace_and_utf8_bom() {
+    const LIMIT: usize = 4 * 1024 * 1024;
+    let format = |src: &str| format_text(src, "cls", &Configuration::default());
+    check("\u{feff}class C{}", "cls", "\u{feff}class C {}\n");
+    check("\u{feff} \n", "cls", "\u{feff}");
+    let mut blank = " ".repeat(LIMIT);
+    assert_eq!(format(&blank).unwrap(), "");
+    blank.push(' ');
+    assert_eq!(format(&blank).unwrap_err(), "File exceeds 4 MiB");
+
+    let mut source = String::from("\u{feff}//");
+    source.push_str(&"x".repeat(LIMIT - source.len()));
+    // The final newline would put the formatted file over the limit.
+    assert_eq!(format(&source).unwrap_err(), "File exceeds 4 MiB");
+    source.push('\n');
+    assert_eq!(format(&source).unwrap_err(), "File exceeds 4 MiB");
+}
