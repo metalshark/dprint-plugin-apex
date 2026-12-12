@@ -1,0 +1,493 @@
+use crate::{Configuration, apexdoc, syntax};
+use dprint_core::configuration::resolve_new_line_kind;
+use tree_sitter::Node;
+
+pub fn format_text(source: &str, ext: &str, config: &Configuration) -> Result<String, String> {
+    let bom = source.starts_with('\u{feff}');
+    let text = source.strip_prefix('\u{feff}').unwrap_or(source);
+    if text.trim().is_empty() {
+        return Ok(if bom {
+            "\u{feff}".into()
+        } else {
+            String::new()
+        });
+    }
+    let tree = syntax::validated_tree(text, ext)?;
+    let root = tree.root_node();
+    let mut printer = Printer {
+        out: String::with_capacity(text.len() + 1),
+        text,
+        config,
+        unit: if config.use_tabs {
+            "\t".into()
+        } else {
+            " ".repeat(config.indent_width.min(24).into())
+        },
+    };
+    printer.print(root, 0, 0, false, "");
+    let mut out = printer.out;
+    out.push('\n');
+    if out.contains('\r') {
+        out = out.replace("\r\n", "\n");
+    }
+    if resolve_new_line_kind(text, config.new_line_kind) == "\r\n" {
+        out = out.replace('\n', "\r\n")
+    }
+    // Reparse every changed output. Identical bytes already have a validated tree.
+    if out != text {
+        let check = syntax::parse(&out, ext)?;
+        if check.root_node().has_error() || !equivalent(root, check.root_node(), text, &out) {
+            return Err("Formatting changed the syntax tree. File left unchanged.".into());
+        }
+    }
+    if bom {
+        out.insert(0, '\u{feff}')
+    }
+    Ok(out)
+}
+
+fn equivalent(a: Node, b: Node, x: &str, y: &str) -> bool {
+    let mut pending = vec![(a, b)];
+    while let Some((a, b)) = pending.pop() {
+        // The grammar recognises lowercase boolean as a distinct primitive.
+        if a.kind() == "boolean_type" && b.kind() == "type_identifier" {
+            if !y[b.byte_range()].eq_ignore_ascii_case("boolean") {
+                return false;
+            }
+            continue;
+        }
+        if a.kind() != b.kind() || a.child_count() != b.child_count() {
+            return false;
+        }
+        let sorted = a.kind() == "modifiers" && !x[a.byte_range()].contains('/');
+        if sorted {
+            let keys = |n: Node| {
+                let mut values: Vec<_> = n
+                    .children(&mut n.walk())
+                    .filter(|c| c.kind() == "modifier")
+                    .map(|c| c.child(0).map(|m| m.kind_id()))
+                    .collect();
+                values.sort();
+                values
+            };
+            if keys(a) != keys(b) {
+                return false;
+            }
+        }
+        if a.child_count() == 0 {
+            let old = &x[a.byte_range()];
+            let new = &y[b.byte_range()];
+            if old == new {
+                continue;
+            }
+            let same = match a.kind() {
+                "block_comment" => {
+                    old.replace("\r\n", "\n") == new.replace("\r\n", "\n")
+                        || apexdoc::equivalent(old, new)
+                }
+                "string_literal" | "term" | "line_comment" | "multi_line_string_literal" => {
+                    old.replace("\r\n", "\n") == new.replace("\r\n", "\n")
+                }
+                _ => old.eq_ignore_ascii_case(new),
+            };
+            if !same {
+                return false;
+            }
+            continue;
+        }
+        let mut ac = a.walk();
+        let mut bc = b.walk();
+        pending.extend(
+            a.children(&mut ac)
+                .filter(|n| !sorted || n.kind() != "modifier")
+                .zip(
+                    b.children(&mut bc)
+                        .filter(|n| !sorted || n.kind() != "modifier"),
+                ),
+        );
+    }
+    true
+}
+
+struct Printer<'a> {
+    text: &'a str,
+    config: &'a Configuration,
+    unit: String,
+    out: String,
+}
+impl Printer<'_> {
+    fn print(
+        &mut self,
+        node: Node,
+        depth: usize,
+        column: usize,
+        query: bool,
+        parent: &str,
+    ) -> usize {
+        let k = node.kind();
+        let raw = &self.text[node.byte_range()];
+        let query = match k {
+            "soql_query_body" | "sosl_query_body" => true,
+            "bound_apex_expression" => false,
+            _ => query,
+        };
+        if k == "block_comment" && raw.starts_with("/**") && self.config.format_apex_doc {
+            let doc = apexdoc::format(raw, &self.unit.repeat(depth), self.config);
+            self.out.push_str(&doc);
+            return advance(column, &doc);
+        }
+        if node.child_count() == 0 {
+            let start = self.out.len();
+            leaf(node, raw, query, parent, &mut self.out);
+            return advance(column, &self.out[start..]);
+        }
+        // Some grammar productions hide significant bytes (java: and version digits).
+        let mut children = layout_children(node);
+        let mut end = node.start_byte();
+        for c in &children {
+            if !self.text[end..c.start_byte()].trim().is_empty() {
+                self.out.push_str(raw);
+                return advance(column, raw);
+            }
+            end = c.end_byte();
+        }
+        if !self.text[end..node.end_byte()].trim().is_empty() {
+            self.out.push_str(raw);
+            return advance(column, raw);
+        }
+        if k == "modifiers"
+            && !raw.contains('/')
+            && children
+                .iter()
+                .all(|n| matches!(n.kind(), "annotation" | "modifier"))
+        {
+            children.sort_by_key(|n| {
+                if n.kind() == "annotation" {
+                    0
+                } else {
+                    rank(&self.text[n.byte_range()])
+                }
+            });
+        }
+        let block = matches!(
+            k,
+            "class_body"
+                | "interface_body"
+                | "block"
+                | "constructor_body"
+                | "switch_block"
+                | "enum_body"
+        ) || k == "accessor_list"
+            && children.iter().any(|c| {
+                c.kind() == "accessor_declaration" && self.text[c.byte_range()].contains('{')
+            });
+        let root = k == "parser_output";
+        let collection = matches!(k, "array_initializer" | "map_initializer");
+        let args = matches!(
+            k,
+            "argument_list"
+                | "formal_parameters"
+                | "annotation_argument_list"
+                | "comparable_list"
+                | "query_option_list"
+        );
+        let body = matches!(k, "soql_query_body" | "sosl_query_body");
+        let query_group = matches!(k, "query_expression" | "subquery");
+        let comments = children.iter().any(|n| n.kind() == "line_comment");
+        let width = self.config.line_width as usize;
+        let indent = usize::from(self.config.indent_width.min(24));
+        let split = block
+            || k == "query_expression"
+            || collection
+                && children
+                    .iter()
+                    .filter(|n| n.is_named() && !n.is_extra())
+                    .count()
+                    > 1
+            || k == "annotation_argument_list"
+                && children
+                    .iter()
+                    .filter(|n| n.kind() == "annotation_key_value")
+                    .count()
+                    > 1
+            || (args || query_group || collection)
+                && (comments || !fits(node, self.text, width.saturating_sub(column)));
+        let fields = matches!(k, "select_clause" | "returning_clause")
+            && children.iter().any(|n| n.kind() == ",")
+            && !fits(node, self.text, width.saturating_sub(column));
+        let conditions = matches!(k, "and_expression" | "or_expression")
+            && !fits(node, self.text, width.saturating_sub(column));
+        let mut col = column;
+        for (i, &child) in children.iter().enumerate() {
+            let kind = child.kind();
+            let inner = i > 0 && (fields || conditions || split && i + 1 < children.len());
+            let level = depth + usize::from(inner);
+            if i > 0 {
+                let prev = children[i - 1];
+                let p = prev.kind();
+                let gap = child
+                    .start_position()
+                    .row
+                    .saturating_sub(prev.end_position().row);
+                let trailing = matches!(kind, "line_comment" | "block_comment")
+                    && gap == 0
+                    && !matches!(p, "{" | "(")
+                    && !self.text[child.byte_range()].starts_with("/**");
+                let newline = p == "line_comment"
+                    || !trailing
+                        && (root
+                            || fields && (i == 1 || p == ",")
+                            || conditions && matches!(kind, "AND" | "OR")
+                            || body
+                                && !(kind == "using_lookup_bind_clause" && p == "using_clause")
+                                && (parent != "subquery" || column == depth * indent)
+                            || block && p != "{" && kind != ","
+                            || split
+                                && children.len() > 2
+                                && (i == 1
+                                    || i + 1 == children.len()
+                                    || p == ","
+                                    || k == "annotation_argument_list")
+                            || k == "modifiers" && p == "annotation"
+                            || p == "modifiers"
+                                && prev
+                                    .child(prev.child_count().saturating_sub(1))
+                                    .is_some_and(|n| n.kind() == "annotation")
+                            || gap > 0 && (prev.is_extra() || child.is_extra()));
+                if newline {
+                    self.out.push('\n');
+                    if gap > 1
+                        && (root
+                            || fields && (i == 1 || p == ",")
+                            || conditions && matches!(kind, "AND" | "OR")
+                            || block)
+                        && p != "{"
+                        && kind != "}"
+                    {
+                        self.out.push('\n')
+                    }
+                    for _ in 0..level {
+                        self.out.push_str(&self.unit)
+                    }
+                    col = level * indent;
+                } else if !tight(k, prev, child, self.text) {
+                    self.out.push(' ');
+                    col += 1;
+                }
+            }
+            let ignored = i > 0
+                && children[i - 1].is_extra()
+                && matches!(
+                    self.text[children[i - 1].byte_range()].trim(),
+                    "// prettier-ignore" | "// dprint-ignore" | "// biome-ignore format"
+                );
+            col = if ignored {
+                let part = &self.text[child.byte_range()];
+                self.out.push_str(part);
+                advance(col, part)
+            } else {
+                self.print(child, level, col, query, k)
+            };
+        }
+        col
+    }
+}
+
+fn advance(column: usize, part: &str) -> usize {
+    part.rsplit_once('\n').map_or_else(
+        || column + part.chars().count(),
+        |(_, last)| last.chars().count(),
+    )
+}
+
+// A long string concatenation can have thousands of binary nodes. Print
+// their tokens in order, keeping parentheses and the actual CST intact.
+fn layout_children(node: Node) -> Vec<Node> {
+    if node.kind() != "binary_expression" {
+        return node.children(&mut node.walk()).collect();
+    }
+    let mut children = Vec::new();
+    let mut cursor = node.walk();
+    cursor.goto_first_child();
+    loop {
+        if cursor.node().kind() == "binary_expression" && cursor.goto_first_child() {
+            continue;
+        }
+        children.push(cursor.node());
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() || cursor.node() == node {
+                return children;
+            }
+        }
+    }
+}
+
+// Stop as soon as the group exceeds its budget. A cursor keeps even
+// very long binary chains off the Wasm call stack.
+fn fits(node: Node, text: &str, mut remaining: usize) -> bool {
+    let mut cursor = node.walk();
+    let mut parents = Vec::new();
+    loop {
+        let current = cursor.node();
+        if cursor.goto_first_child() {
+            parents.push(current.kind());
+            continue;
+        }
+        let len = text[current.byte_range()]
+            .chars()
+            .take(remaining.saturating_add(1))
+            .count();
+        if len > remaining {
+            return false;
+        }
+        remaining -= len;
+        loop {
+            let previous = cursor.node();
+            if cursor.goto_next_sibling() {
+                if !tight(parents.last().unwrap(), previous, cursor.node(), text) {
+                    if remaining == 0 {
+                        return false;
+                    }
+                    remaining -= 1;
+                }
+                break;
+            }
+            if !cursor.goto_parent() || cursor.node() == node {
+                return true;
+            }
+            parents.pop();
+        }
+    }
+}
+
+fn tight(parent: &str, prev: Node, next: Node, text: &str) -> bool {
+    let left = prev.kind();
+    let right = next.kind();
+    // A whitespace-free pair of signs can become an increment or decrement.
+    if parent == "unary_expression"
+        && matches!(left, "+" | "-")
+        && text[next.byte_range()].starts_with(left)
+    {
+        return false;
+    }
+    left.trim().is_empty()
+        || right.trim().is_empty()
+        || matches!(
+            right,
+            "..."
+                | ","
+                | ";"
+                | ")"
+                | "]"
+                | "."
+                | "safe_navigation_operator"
+                | "type_arguments"
+                | "dimensions"
+                | "dimensions_expr"
+                | "formal_parameters"
+                | "argument_list"
+                | "annotation_argument_list"
+                | "map_initializer"
+                | "array_initializer"
+                | "term_separator_end"
+        )
+        || matches!(
+            left,
+            "(" | "[" | "." | "@" | "safe_navigation_operator" | "term_separator_start"
+        )
+        || left == "{" && right == "}"
+        || matches!(parent, "type_arguments" | "type_parameters") && (left == "<" || right == ">")
+        || matches!(
+            parent,
+            "update_expression"
+                | "unary_expression"
+                | "annotation_key_value"
+                | "date_literal_with_param"
+                | "bound_apex_expression"
+                | "array_access"
+                | "currency_literal"
+        )
+        || right == "("
+            && matches!(
+                parent,
+                "function_expression"
+                    | "formula_expression"
+                    | "with_type"
+                    | "count_expression"
+                    | "sobject_return"
+                    | "fields_expression"
+                    | "geo_location_type"
+                    | "using_listview_clause"
+            )
+}
+
+fn rank(s: &str) -> usize {
+    [
+        "global",
+        "public",
+        "protected",
+        "private",
+        "abstract",
+        "virtual",
+        "override",
+        "static",
+        "final",
+        "transient",
+        "webservice",
+        "testmethod",
+    ]
+    .iter()
+    .position(|m| m.eq_ignore_ascii_case(s))
+    .unwrap_or(12)
+        + 1
+}
+
+fn canonical<'a>(raw: &'a str, words: &'a str) -> &'a str {
+    words
+        .split_ascii_whitespace()
+        .find(|word| word.eq_ignore_ascii_case(raw))
+        .unwrap_or(raw)
+}
+fn leaf(node: Node, raw: &str, query: bool, parent: &str, out: &mut String) {
+    let start = out.len();
+    let value = match node.kind() {
+        "type_identifier" | "boolean_type" => canonical(
+            raw,
+            "String Integer Long Double Decimal Boolean Date Datetime Time Blob Id Object List Map Set SObject Account Contact Lead Opportunity Case User Task Event Exception PageReference Database System Schema Test",
+        ),
+        "identifier" if parent == "query_option" => {
+            canonical(raw, "dataspace honorEmptyStrings explicitNamespace")
+        }
+        "identifier" if parent == "annotation" => canonical(
+            raw,
+            "AuraEnabled Continuation Deprecated Future HttpDelete HttpGet HttpPatch HttpPost HttpPut InvocableMethod InvocableVariable IsTest JsonAccess NamespaceAccessible ReadOnly RemoteAction RestResource SuppressWarnings TestSetup TestVisible",
+        ),
+        "identifier" if parent == "annotation_key_value" => canonical(
+            raw,
+            "SeeAllData IsParallel Cacheable Continuation Callout UrlMapping Label Description Required Category IconName",
+        ),
+        "identifier"
+            if query
+                && matches!(
+                    parent,
+                    "with_type" | "function_expression" | "count_expression" | "geo_location_type"
+                ) =>
+        {
+            out.push_str(raw);
+            out[start..].make_ascii_uppercase();
+            return;
+        }
+        "Package" | "Version" | "Request" | "System.runAs" | "testMethod" => node.kind(),
+        _ if !node.is_named() || query && node.kind() == "date_literal" => {
+            out.push_str(raw);
+            if query {
+                out[start..].make_ascii_uppercase()
+            } else {
+                out[start..].make_ascii_lowercase()
+            }
+            return;
+        }
+        _ => raw,
+    };
+    out.push_str(value)
+}

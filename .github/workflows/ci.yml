@@ -1,0 +1,30 @@
+name: Plugin
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: ./scripts/build.sh
+      - name: Verify guest imports and exports
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const wasm = new WebAssembly.Module(require('node:fs').readFileSync('plugin.wasm'));
+          assert.deepEqual(WebAssembly.Module.imports(wasm), [
+            {module: 'dprint', name: 'host_has_cancelled', kind: 'function'}
+          ]);
+          const names = WebAssembly.Module.exports(wasm).map(e => e.name);
+          for (const key of ['dprint_plugin_version_4', 'biome_plugin_version_1', 'format', 'lint', 'debug_tree']) {
+            assert(names.includes(key), key);
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apex-plugin
+          path: plugin.wasm

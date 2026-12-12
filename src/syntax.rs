@@ -1,0 +1,297 @@
+use tree_sitter::{Node, Parser, Tree};
+use tree_sitter_language::LanguageFn;
+
+unsafe extern "C" {
+    fn tree_sitter_apex() -> *const ();
+}
+
+pub fn extension(path: &std::path::Path) -> &str {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+}
+
+pub fn parse(text: &str, ext: &str) -> Result<Tree, String> {
+    let tree = parse_tree(text)?;
+    if let Some((node, msg)) = unit_error(tree.root_node(), ext, text) {
+        let pos = node.start_position();
+        return Err(format!("{msg} at {}:{}", pos.row + 1, pos.column + 1));
+    }
+    Ok(tree)
+}
+
+pub(crate) fn validated_tree(text: &str, ext: &str) -> Result<Tree, String> {
+    let tree = parse(text, ext)?;
+    let root = tree.root_node();
+    if root.has_error() {
+        let error = nodes(root).find_map(|(node, _)| {
+            let msg = problem(node)?;
+            let pos = node.start_position();
+            Some(format!("{msg} at {}:{}", pos.row + 1, pos.column + 1))
+        });
+        return Err(error.unwrap_or("Invalid syntax".into()));
+    }
+    Ok(tree)
+}
+
+// Keep the recovery tree for Biome diagnostics, even for a wrong file kind.
+pub(crate) fn unit_error<'a>(
+    root: Node<'a>,
+    ext: &str,
+    text: &str,
+) -> Option<(Node<'a>, &'static str)> {
+    let recovering = root.has_error();
+    for (node, depth) in nodes(root) {
+        if depth > 160 {
+            return Some((node, "Syntax nesting exceeds 160 levels"));
+        }
+        if !recovering
+            && node.is_named()
+            && let Some(error) = context_error(node, text)
+        {
+            return Some(error);
+        }
+    }
+    if recovering {
+        return None;
+    }
+    let trigger = ext.eq_ignore_ascii_case("trigger");
+    let named = trigger || ext.eq_ignore_ascii_case("cls");
+    let mut seen = false;
+    for node in root.children(&mut root.walk()).filter(|n| !n.is_extra()) {
+        if ext.eq_ignore_ascii_case("soql") {
+            if node.kind() != "soql_query_body" {
+                return Some((node, "Expected a SELECT query in a SOQL file"));
+            }
+        } else if ext.eq_ignore_ascii_case("sosl") {
+            if node.kind() != "sosl_query_body" {
+                return Some((node, "Expected a FIND search in a SOSL file"));
+            }
+        } else if matches!(node.kind(), "soql_query_body" | "sosl_query_body") {
+            return Some((node, "Expected brackets around an Apex query"));
+        }
+        if named {
+            if seen
+                || !(node.kind() == "trigger_declaration"
+                    || !trigger
+                        && matches!(
+                            node.kind(),
+                            "class_declaration" | "interface_declaration" | "enum_declaration"
+                        ))
+            {
+                return Some((
+                    node,
+                    if trigger {
+                        "Expected a single trigger declaration"
+                    } else {
+                        "Expected a single Apex type or trigger declaration"
+                    },
+                ));
+            }
+            seen = true;
+        }
+    }
+    None
+}
+
+// Only bare names in these productions are reserved. Member access and
+// qualified paths have their own rules, as do the names of query functions.
+fn reserved(name: &str, query: bool) -> bool {
+    let mut buf = [0; 11];
+    let Some(word) = buf.get_mut(..name.len()) else {
+        return false;
+    };
+    word.copy_from_slice(name.as_bytes());
+    word.make_ascii_lowercase();
+    match &*word {
+        b"commit" => !query,
+        b"last" | b"returning" | b"set" | b"sharing" | b"transient" | b"with" | b"without"
+        | b"get" | b"find" | b"before" | b"after" | b"cube" | b"rollup" | b"count" => query,
+        b"abstract" | b"and" | b"as" | b"asc" | b"break" | b"bulk" | b"by" | b"catch"
+        | b"class" | b"continue" | b"delete" | b"desc" | b"do" | b"else" | b"enum" | b"extends"
+        | b"false" | b"final" | b"finally" | b"for" | b"from" | b"global" | b"having" | b"if"
+        | b"implements" | b"in" | b"insert" | b"instanceof" | b"interface" | b"like" | b"limit"
+        | b"list" | b"map" | b"merge" | b"new" | b"not" | b"null" | b"nulls" | b"on" | b"or"
+        | b"override" | b"private" | b"protected" | b"public" | b"return" | b"select"
+        | b"static" | b"super" | b"testmethod" | b"this" | b"throw" | b"trigger" | b"true"
+        | b"try" | b"undelete" | b"update" | b"upsert" | b"using" | b"virtual" | b"webservice"
+        | b"where" | b"while" => true,
+        _ => false,
+    }
+}
+
+fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)> {
+    let raw = |node: Node| &text[node.byte_range()];
+    let field = |key| n.child_by_field_name(key);
+    match n.kind() {
+        "class_declaration"
+        | "interface_declaration"
+        | "enum_declaration"
+        | "trigger_declaration"
+        | "method_declaration"
+        | "formal_parameter"
+        | "variable_declarator"
+        | "enhanced_for_statement" => {
+            let name = field("name")?;
+            if reserved(raw(name), false) {
+                return Some((name, "Reserved Apex declaration name"));
+            }
+        }
+        "field_identifier" | "storage_identifier" | "storage_alias" | "alias_expression"
+        | "sobject_return" => {
+            let name = match n.kind() {
+                "storage_alias" | "alias_expression" => field("alias")?,
+                "sobject_return" => field("object")?,
+                _ => n,
+            };
+            if reserved(raw(name), true) {
+                return Some((name, "Reserved query identifier"));
+            }
+        }
+        "accessor_list" => {
+            let mut seen = [false; 2];
+            for child in n.named_children(&mut n.walk()).filter(|c| !c.is_extra()) {
+                let tag = child.child_by_field_name("accessor")?;
+                let index = usize::from(tag.kind() == "get");
+                if seen[index] {
+                    return Some((tag, "Duplicate property accessor"));
+                }
+                seen[index] = true;
+            }
+        }
+        "instanceof_expression" => {
+            let comparison = |expr: Node| {
+                expr.kind() == "instanceof_expression"
+                    || expr.child_by_field_name("operator").is_some_and(|op| {
+                        matches!(
+                            op.kind(),
+                            "==" | "!=" | "<>" | "===" | "!==" | "<" | ">" | "<=" | ">="
+                        )
+                    })
+            };
+            if field("left").is_some_and(comparison) || n.parent().is_some_and(comparison) {
+                return Some((n, "Parenthesize instanceof when combining comparisons"));
+            }
+        }
+        "count_expression" if !raw(field("function_name")?).eq_ignore_ascii_case("count") => {
+            return Some((n, "Only COUNT accepts an empty argument list"));
+        }
+        "function_expression"
+            if n.parent()?.kind() == "function_expression"
+                && n.parent()?.parent()?.kind() == "function_expression" =>
+        {
+            return Some((n, "Query functions cannot be nested more than twice"));
+        }
+        "subquery" => {
+            let join = n.parent()?.kind() == "comparison_expression";
+            let body = n
+                .named_children(&mut n.walk())
+                .find(|c| c.kind() == "soql_query_body")?;
+            for clause in body
+                .named_children(&mut body.walk())
+                .filter(|c| !c.is_extra())
+            {
+                if matches!(
+                    clause.kind(),
+                    "set_options_clause" | "all_rows_clause" | "for_update_clause"
+                ) || join
+                    && !matches!(
+                        clause.kind(),
+                        "select_clause"
+                            | "from_clause"
+                            | "using_clause"
+                            | "where_clause"
+                            | "with_clause"
+                    )
+                {
+                    return Some((clause, "Clause is unavailable in this subquery"));
+                }
+            }
+        }
+        "set_comparison_operator" if matches!(n.child(0)?.kind(), "INCLUDES" | "EXCLUDES") => {
+            let mut next = n.next_named_sibling()?;
+            while next.is_extra() {
+                next = next.next_named_sibling()?;
+            }
+            if next.kind() != "comparable_list" {
+                return Some((next, "Expected a parenthesized value list"));
+            }
+        }
+        "term_separator_start" if n.parent()?.parent()?.parent()?.kind() == "query_expression" => {
+            return Some((n, "Use a quoted FIND term or bind inside Apex"));
+        }
+        _ => {}
+    }
+    None
+}
+
+pub(crate) fn parse_tree(text: &str) -> Result<Tree, String> {
+    if text.len() > 4 * 1024 * 1024 {
+        return Err("File exceeds 4 MiB".into());
+    }
+    let mut parser = Parser::new();
+    // SAFETY: build.rs links the generated Tree-sitter language constructor.
+    let lang = unsafe { LanguageFn::from_raw(tree_sitter_apex) };
+    parser
+        .set_language(&lang.into())
+        .map_err(|e| e.to_string())?;
+    parser.parse(text, None).ok_or("Parser stopped".into())
+}
+
+// Preorder, with the same binary-chain depth accounting as the layout pass.
+pub(crate) fn nodes(node: Node<'_>) -> impl Iterator<Item = (Node<'_>, usize)> {
+    let mut cursor = node.walk();
+    let mut depth = 0;
+    let mut ancestors = Vec::new();
+    let mut done = false;
+    std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        let node = cursor.node();
+        let binary = node.kind() == "binary_expression";
+        let level = depth + usize::from(!binary || ancestors.last() != Some(&true));
+        if cursor.goto_first_child() {
+            ancestors.push(binary);
+            depth = level;
+        } else {
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    done = true;
+                    break;
+                }
+                let binary = ancestors.pop().unwrap();
+                depth -= usize::from(!binary || ancestors.last() != Some(&true));
+            }
+        }
+        Some((node, level))
+    })
+}
+
+pub fn problem(n: Node) -> Option<String> {
+    if n.is_missing() {
+        // Error recovery inserts the first alternative (often TRUE), even
+        // when the omitted option value could be a string or a bind.
+        if let Some(parent) = n.parent()
+            && parent.kind() == "boolean"
+            && parent.parent().is_some_and(|p| p.kind() == "query_option")
+        {
+            return Some("Expected a value after '=' in SET OPTIONS".into());
+        }
+        Some(format!("Expected {}", n.kind()))
+    } else if n.is_error() {
+        if n.child(0).is_some_and(|c| c.kind() == "SET")
+            && n.child(1).is_some_and(|c| c.kind() == "OPTIONS")
+        {
+            return Some(
+                "Expected SET OPTIONS :options or SET OPTIONS (name = value, ...) after query filters and paging".into(),
+            );
+        }
+        if n.parent().is_some_and(|p| p.kind() == "query_option_list") {
+            return Some("Expected comma-separated name = value pairs in SET OPTIONS".into());
+        }
+        Some("Unexpected syntax".into())
+    } else {
+        None
+    }
+}

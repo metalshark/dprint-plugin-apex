@@ -1,0 +1,324 @@
+use crate::{
+    Apex, Configuration,
+    apexdoc::{BlockKind, InlineKind},
+    ast::{Declaration, DeclarationKind, Syntax},
+    syntax,
+};
+use biome_plugin_sdk::{AnalysisInput, LintHandler, types::*};
+use std::ops::Range;
+use tree_sitter::Node;
+
+const RULES: [(&str, &str, &str); 6] = [
+    (
+        "performance",
+        "noQueryInLoop",
+        "Move repeated SOQL and SOSL queries outside the loop.",
+    ),
+    (
+        "performance",
+        "noDmlInLoop",
+        "Collect records and perform DML outside the loop.",
+    ),
+    (
+        "suspicious",
+        "noDebug",
+        "Remove System.debug calls before deployment.",
+    ),
+    (
+        "correctness",
+        "noUnknownApexDocParam",
+        "Document a parameter declared by this method.",
+    ),
+    (
+        "correctness",
+        "noInvalidApexDoc",
+        "Check ApexDoc tags against their declaration.",
+    ),
+    (
+        "correctness",
+        "noUnsupportedSyntax",
+        "Use supported trigger events and price book filters.",
+    ),
+];
+
+fn selected(request: &LintRequest, category: AnalysisCategory, rule: Option<usize>) -> bool {
+    if !request.categories.is_empty() && !request.categories.contains(&category) {
+        return false;
+    }
+    let Some(i) = rule else { return true };
+    if request.only.is_empty() && request.skip.is_empty() {
+        return true;
+    }
+    let (group, name, _) = RULES[i];
+    let key = format!("{group}/{name}");
+    let matches = |s: &String| s == group || s == &key;
+    (request.only.is_empty() || request.only.iter().any(matches))
+        && !request.skip.iter().any(matches)
+}
+
+impl LintHandler<Configuration> for Apex {
+    fn lint_info(&mut self, _: &LintInfoRequest) -> LintInfo {
+        LintInfo::new("apex", "Salesforce Apex")
+            .with_options_schema(
+                serde_json::from_str(include_str!("../schema.json")).expect("valid bundled schema"),
+            )
+            .with_languages(
+                ["soql", "sosl"]
+                    .map(|id| {
+                        LanguageInfo::new(id, id.to_uppercase())
+                            .with_file_extensions(vec![id.into()])
+                    })
+                    .to_vec(),
+            )
+            .with_rules(
+                RULES
+                    .iter()
+                    .map(|&(group, name, summary)| {
+                        RuleInfo::new(
+                            group,
+                            name,
+                            Severity::Warning,
+                            env!("CARGO_PKG_VERSION"),
+                            summary,
+                        )
+                        .with_recommended(true)
+                    })
+                    .collect(),
+            )
+    }
+    fn lint(
+        &mut self,
+        req: &LintRequest,
+        input: AnalysisInput<'_, Configuration>,
+    ) -> Result<Analysis, String> {
+        if input.token.is_cancelled() {
+            return Err("Lint cancelled".into());
+        }
+        let text = input.text;
+        let ext = syntax::extension(input.path);
+        let tree = syntax::parse_tree(text)?;
+        let unit_error = syntax::unit_error(tree.root_node(), ext, text);
+        let mut diagnostics = Vec::new();
+        let max = req.max_diagnostics.map_or(usize::MAX, |n| n as usize);
+        let has_errors = unit_error.is_some() || tree.root_node().has_error();
+        let enabled: [bool; RULES.len()] =
+            std::array::from_fn(|i| selected(req, AnalysisCategory::Lint, Some(i)));
+        let requested = if has_errors {
+            selected(req, AnalysisCategory::Syntax, None)
+        } else {
+            enabled.contains(&true)
+        };
+        if max == 0 || !requested {
+            return Ok(Analysis::new().with_has_errors(has_errors));
+        }
+        let emit = |diagnostics: &mut Vec<Diagnostic>,
+                    range: Range<usize>,
+                    rule: Option<usize>,
+                    msg: Option<String>| {
+            if diagnostics.len() >= max || rule.is_some_and(|i| !enabled[i]) {
+                return;
+            }
+            let Some(span) = ByteRange::new(range.start as u32, range.end as u32) else {
+                return;
+            };
+            if !req.ranges.is_empty()
+                && !req.ranges.iter().any(|r| {
+                    if r.start() == r.end() {
+                        (span.start()..=span.end()).contains(&r.start())
+                    } else {
+                        r.start() < span.end() && span.start() < r.end()
+                    }
+                })
+            {
+                return;
+            }
+            let (severity, key, summary) = if let Some(i) = rule {
+                let (group, name, summary) = RULES[i];
+                (Severity::Warning, format!("lint/{group}/{name}"), summary)
+            } else {
+                (Severity::Error, "parse".into(), "Unexpected syntax")
+            };
+            diagnostics.push(
+                Diagnostic::new(
+                    severity,
+                    vec![Span::plain(msg.unwrap_or_else(|| summary.into()))],
+                )
+                .with_category(key)
+                .with_range(span),
+            )
+        };
+        if let Some((node, msg)) = unit_error {
+            emit(&mut diagnostics, node.byte_range(), None, Some(msg.into()));
+        }
+        // Only the outermost repeated range matters. Its nested loops also
+        // repeat their initializers, unlike the outer loop's initializer.
+        let mut repeated = 0..0;
+        for (n, _) in syntax::nodes(tree.root_node()) {
+            if diagnostics.len() >= max || unit_error.is_some() {
+                break;
+            }
+            let mut report = |range, rule, msg| emit(&mut diagnostics, range, rule, msg);
+            if has_errors {
+                if let Some(problem) = syntax::problem(n) {
+                    report(n.byte_range(), None, Some(problem))
+                }
+                continue;
+            }
+            if !n.is_named() {
+                continue;
+            }
+            let in_loop = repeated.contains(&n.start_byte());
+            if !in_loop
+                && (enabled[0] || enabled[1])
+                && let Some(range) = loop_range(n)
+            {
+                repeated = range;
+                continue;
+            }
+            let rule = match n.kind() {
+                "query_expression" if in_loop => 0,
+                "dml_expression" if in_loop => 1,
+                "method_invocation" if enabled[2] || in_loop => {
+                    let Some(call) = Syntax::new(n, text).expression() else {
+                        continue;
+                    };
+                    let (Some(receiver), Some(method)) = (call.receiver(), call.name()) else {
+                        continue;
+                    };
+                    let obj = receiver.syntax.text();
+                    let name = method.text();
+                    if obj.eq_ignore_ascii_case("system") && name.eq_ignore_ascii_case("debug") {
+                        2
+                    } else if obj.eq_ignore_ascii_case("database") && in_loop {
+                        match name.to_ascii_lowercase().as_str() {
+                            "query" | "querywithbinds" | "countquery" | "countquerywithbinds" => 0,
+                            "insert" | "update" | "delete" | "upsert" | "undelete" | "merge" => 1,
+                            _ => continue,
+                        }
+                    } else {
+                        continue;
+                    }
+                }
+                "before_undelete" if enabled[5] => {
+                    report(
+                        n.byte_range(),
+                        Some(5),
+                        Some("Use after undelete. Salesforce has no before undelete event.".into()),
+                    );
+                    continue;
+                }
+                "with_pricebook_expression"
+                    if enabled[5] && Syntax::new(n, text).child("comparable_list").is_some() =>
+                {
+                    report(
+                        n.byte_range(),
+                        Some(5),
+                        Some("Specify a single PricebookId with '='.".into()),
+                    );
+                    continue;
+                }
+                _ if enabled[3] || enabled[4] => {
+                    if let Some(decl) = Syntax::new(n, text).declaration() {
+                        check_doc(decl, |range, rule, msg| {
+                            report(range, Some(rule), Some(msg))
+                        });
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            report(n.byte_range(), Some(rule), None)
+        }
+        Ok(Analysis::new()
+            .with_diagnostics(diagnostics)
+            .with_has_errors(has_errors))
+    }
+    fn debug_tree(&mut self, input: AnalysisInput<'_, Configuration>) -> Result<String, String> {
+        Ok(syntax::parse(input.text, syntax::extension(input.path))?
+            .root_node()
+            .to_sexp())
+    }
+}
+
+fn loop_range(n: Node) -> Option<Range<usize>> {
+    let start = match n.kind() {
+        "enhanced_for_statement" => n.child_by_field_name("body")?.start_byte(),
+        "for_statement" => ["condition", "update", "body"]
+            .into_iter()
+            .find_map(|field| n.child_by_field_name(field))?
+            .start_byte(),
+        "while_statement" | "do_statement" => n.start_byte(),
+        _ => return None,
+    };
+    Some(start..n.end_byte())
+}
+
+fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String)) {
+    if matches!(
+        decl.kind,
+        DeclarationKind::Variable
+            | DeclarationKind::Annotation
+            | DeclarationKind::Parameter
+            | DeclarationKind::Local
+    ) {
+        return;
+    }
+    let Some(doc) = decl.doc() else { return };
+    for tag in doc.inline {
+        if !tag.closed || tag.kind == InlineKind::Link && tag.link().is_none() {
+            emit(tag.range, 4, format!("Malformed inline @{} tag.", tag.name));
+        }
+    }
+    let callable = matches!(
+        decl.kind,
+        DeclarationKind::Constructor | DeclarationKind::Method
+    );
+    let params: Vec<_> = decl.parameters().filter_map(|p| p.name()).collect();
+    let mut seen = vec![false; params.len()];
+    let mut previous = None;
+    let mut returned = false;
+    for tag in doc.tags {
+        match tag.kind {
+            BlockKind::Param if callable => {
+                let (Some(name), Some(range)) = (tag.subject, tag.subject_range) else {
+                    emit(tag.range, 4, "Expected a parameter name.".into());
+                    continue;
+                };
+                let Some(index) = params
+                    .iter()
+                    .position(|p| p.text().eq_ignore_ascii_case(name))
+                else {
+                    emit(
+                        range,
+                        3,
+                        format!("No parameter named '{name}' is declared here."),
+                    );
+                    continue;
+                };
+                if seen[index] {
+                    emit(range, 4, format!("Duplicate documentation for '{name}'."))
+                } else if previous.is_some_and(|p| p > index) {
+                    emit(range, 4, "Document parameters in declaration order.".into())
+                }
+                seen[index] = true;
+                previous = Some(index);
+            }
+            BlockKind::Return if callable => {
+                if decl.kind == DeclarationKind::Constructor
+                    || decl
+                        .ty()
+                        .is_some_and(|ty| ty.text().eq_ignore_ascii_case("void"))
+                {
+                    emit(tag.range, 4, "This declaration returns no value.".into());
+                } else if returned {
+                    emit(tag.range, 4, "Duplicate @return tag.".into())
+                }
+                returned = true;
+            }
+            BlockKind::Throws | BlockKind::Group if tag.subject.is_none() => {
+                emit(tag.range, 4, format!("Missing name after @{}.", tag.name))
+            }
+            _ => {}
+        }
+    }
+}

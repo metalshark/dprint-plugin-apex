@@ -1,0 +1,535 @@
+//! Original syntax probes grouped by the reference sections in docs/references.md.
+//! Tests exercise the formatter, without requiring an org or network connection.
+use dprint_plugin_apex::{Configuration, format_text};
+
+fn stable(ext: &str, cases: &[(&str, &str)]) {
+    let config = Configuration::default();
+    for &(source, expected) in cases {
+        let formatted =
+            format_text(source, ext, &config).unwrap_or_else(|e| panic!("{source}: {e}"));
+        assert!(
+            formatted.contains(expected),
+            "Expected {expected:?} in {formatted}"
+        );
+        assert_eq!(format_text(&formatted, ext, &config).unwrap(), formatted);
+    }
+}
+
+#[test]
+fn apex_query_contexts_and_literals() {
+    stable(
+        "apex",
+        &[
+            (
+                "List<Account> accounts=[select Id from Account where Id in :ids with user_mode];",
+                "WHERE Id IN :ids\n  WITH USER_MODE",
+            ),
+            (
+                "Object found=[find :term in name fields returning Account(Id)];",
+                "FIND :term",
+            ),
+            (
+                "Database.query('select Name from Account');",
+                "'select Name from Account'",
+            ),
+            (
+                "insert as user records; update as system records;",
+                "insert as user records;\nupdate as system records;",
+            ),
+            (
+                "String message = '''\nHello  there\nworld\n''';",
+                "'''\nHello  there\nworld\n'''",
+            ),
+            (
+                "switch on value { when 1,2 { n++; } when else { n--; } }",
+                "when 1, 2 {",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn soql_clauses() {
+    stable(
+        "soql",
+        &[
+            (
+                "select typeof What when Account then Name else Name end from Event",
+                "TYPEOF What WHEN Account THEN Name ELSE Name END",
+            ),
+            (
+                "select Industry, count(Id) total from Account group by rollup(Industry) having count(Id)>1 order by Industry nulls last",
+                "HAVING COUNT(Id) > 1",
+            ),
+            (
+                "select fields(standard) from Account limit 10",
+                "FIELDS(STANDARD)",
+            ),
+            (
+                "select Id from Account where Id in (select AccountId from Contact where Email != null)",
+                "IN (SELECT AccountId FROM Contact WHERE Email != NULL)",
+            ),
+            (
+                "select Id from Account where CreatedDate=last_n_days:7 for update",
+                "LAST_N_DAYS:7\nFOR UPDATE",
+            ),
+            (
+                "select distance(Location__c,geolocation(37,-122),'mi') from Store__c",
+                "GEOLOCATION(37, -122)",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn sosl_search_groups_and_results() {
+    stable(
+        "sosl",
+        &[
+            (
+                "find {Ada* OR Alex} in name fields returning Contact(Id, Name where Email != null order by Name limit 5), Lead(Id)",
+                "FIND {Ada* OR Alex}\nIN NAME FIELDS",
+            ),
+            (
+                "find {bike} returning Product2(Id) with PricebookId = '01s000000000001'",
+                "WITH PRICEBOOKID = '01s000000000001'",
+            ),
+            (
+                "find {test} returning Account(Id) with highlight",
+                "WITH HIGHLIGHT",
+            ),
+            (
+                "find {abc} in all fields returning Account(Id) with snippet(target_length=50)",
+                "TARGET_LENGTH = 50",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn set_options_in_queries_and_apex() {
+    stable(
+        "soql",
+        &[
+            (
+                "select Id from Sample__dll set options(dataspace='default')",
+                "FROM Sample__dll\nSET OPTIONS (dataspace = 'default')",
+            ),
+            (
+                "select Id from Sample__dll where Name != '' order by Id limit 20 offset 5 SeT OpTiOnS(DATASPACE='North, East',honoremptystrings=true) for update",
+                "OFFSET 5\nSET OPTIONS (dataspace = 'North, East', honorEmptyStrings = TRUE)\nFOR UPDATE",
+            ),
+            (
+                "select Id from Account set options(explicitnamespace=:namespaceFlag)",
+                "SET OPTIONS (explicitNamespace = :namespaceFlag)",
+            ),
+            (
+                "// query\nselect Id from Sample__dll set options(dataspace='My Org', // inline\nhonorEmptyStrings=false)",
+                "SET OPTIONS (\n  dataspace = 'My Org', // inline\n  honorEmptyStrings = FALSE\n)",
+            ),
+        ],
+    );
+    stable(
+        "apex",
+        &[
+            (
+                "list<Demo__dll> rows=[select Id from Demo__dll set options(dataspace=:settings.space, honorEmptyStrings=:options.get('Preserve'))];",
+                "  SET OPTIONS (dataspace = :settings.space, honorEmptyStrings = :options.get('Preserve'))\n];",
+            ),
+            (
+                "Object data=[select Id from Demo__dll set options(dataspace='MiXeD',honorEmptyStrings=false)];",
+                "SET OPTIONS (dataspace = 'MiXeD', honorEmptyStrings = FALSE)",
+            ),
+            (
+                "String q='SELECT Id FROM Account SET OPTIONS (explicitNamespace=:ns)';",
+                "'SELECT Id FROM Account SET OPTIONS (explicitNamespace=:ns)'",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn query_option_nodes_have_real_source_ranges() {
+    let source = "SELECT Id FROM Demo__dll SET OPTIONS (dataspace = 'é', honorEmptyStrings = true)";
+    let tree = dprint_plugin_apex::parse(source, "soql").unwrap();
+    let body = tree.root_node().named_child(0).unwrap();
+    let clause = body.child_by_field_name("set_options_clause").unwrap();
+    let list = clause.named_child(0).unwrap();
+    assert_eq!(list.named_child_count(), 2);
+    let second = list.named_child(1).unwrap();
+    assert_eq!(second.kind(), "query_option");
+    assert_eq!(
+        &source[second.child_by_field_name("name").unwrap().byte_range()],
+        "honorEmptyStrings"
+    );
+    assert_eq!(
+        &source[second.child_by_field_name("value").unwrap().byte_range()],
+        "true"
+    );
+}
+
+#[test]
+fn malformed_options_are_syntax_errors() {
+    for tail in [
+        "",
+        "()",
+        "(dataspace)",
+        "(= 'x')",
+        "(dataspace=)",
+        "(dataspace='x',)",
+        "(dataspace='x' honorEmptyStrings=true)",
+        "(dataspace='x') LIMIT 1",
+        "(dataspace='x') SET OPTIONS (honorEmptyStrings=true)",
+    ] {
+        let query = format!("SELECT Id FROM Sample__dll SET OPTIONS {tail}");
+        for (ext, src) in [("apex", format!("Object r=[{query}];")), ("soql", query)] {
+            assert!(
+                format_text(&src, ext, &Configuration::default()).is_err(),
+                "{src}"
+            );
+        }
+    }
+}
+
+#[test]
+fn relationship_aliases_and_filters() {
+    stable(
+        "soql",
+        &[
+            (
+                "select Id,(select Id from Contacts limit 5 offset 5) children from Account",
+                "(SELECT Id FROM Contacts LIMIT 5 OFFSET 5) children",
+            ),
+            (
+                "select Id from Account where CreatedDate>2026-01-02T00:00:00+0200 and A__c-B__c>2",
+                "CreatedDate > 2026-01-02T00:00:00+0200 AND A__c - B__c > 2",
+            ),
+            (
+                "select Id from Account using lookup OwnerId bind Name='Ada',IsActive=true",
+                "USING LOOKUP OwnerId BIND Name = 'Ada', IsActive = TRUE",
+            ),
+            (
+                "select Id from Account with security_enforced with extra_flag",
+                "WITH SECURITY_ENFORCED\nWITH EXTRA_FLAG",
+            ),
+        ],
+    );
+    stable(
+        "apex",
+        &[
+            (
+                "Object o=[select Id,(select Name from Contacts) children from Account];",
+                "(SELECT Name FROM Contacts) children",
+            ),
+            (
+                "Object o=[find 'Ada' returning Contact(Id using lookup AccountId bind Name='Example')];",
+                "USING LOOKUP AccountId BIND Name = 'Example'",
+            ),
+        ],
+    );
+    stable(
+        "sosl",
+        &[
+            (
+                "find {Ada} returning Account(Id using listview(id=recent))",
+                "USING LISTVIEW(ID = recent)",
+            ),
+            (
+                "find {Ada} returning Account(Id using listview=Recent)",
+                "USING LISTVIEW = Recent",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn unsupported_forms_are_parseable_for_lint() {
+    for (ext, src) in [
+        ("trigger", "trigger Bad on Account(before undelete) {}"),
+        (
+            "sosl",
+            "FIND {bike} RETURNING Product2(Id) WITH PricebookId IN ('x','y')",
+        ),
+    ] {
+        assert!(format_text(src, ext, &Configuration::default()).is_ok());
+    }
+}
+
+#[test]
+fn generic_declarations_and_qualified_stubs() {
+    let src = "list<account> a=new list<account>();";
+    let tree = dprint_plugin_apex::parse(src, "apex").unwrap();
+    assert_eq!(
+        tree.root_node().named_child(0).unwrap().kind(),
+        "local_variable_declaration"
+    );
+    stable(
+        "apex",
+        &[
+            (src, "List<Account> a = new List<Account>();"),
+            ("Boolean ok=x<y&&y>z;", "x < y && y > z"),
+        ],
+    );
+    stable(
+        "cls",
+        &[(
+            "global class Outer.Inner{global Outer.Inner(){}}",
+            "global class Outer.Inner {\n  global Outer.Inner() {}",
+        )],
+    );
+}
+
+#[test]
+fn long_binary_chains_do_not_consume_the_nesting_budget() {
+    let source = format!("String s={} 'end';", "'a'+".repeat(600));
+    let output = format_text(&source, "apex", &Configuration::default()).unwrap();
+    assert_eq!(output.matches("'a' + ").count(), 600);
+    assert_eq!(
+        output,
+        format_text(&output, "apex", &Configuration::default()).unwrap()
+    );
+    let nested = format!("Integer i={}1{};", "(".repeat(200), ")".repeat(200));
+    assert!(
+        format_text(&nested, "apex", &Configuration::default())
+            .unwrap_err()
+            .contains("nesting")
+    );
+}
+
+#[test]
+fn missing_option_value_diagnostic() {
+    let message = format_text(
+        "SELECT Id FROM Sample__dll SET OPTIONS (dataspace=)",
+        "soql",
+        &Configuration::default(),
+    )
+    .unwrap_err();
+    assert!(
+        message.contains("Expected a value after '=' in SET OPTIONS"),
+        "{message}"
+    );
+}
+
+// Recorded Jorje 68.0 results, with explicit extensions for qualified stubs,
+// Data 360 option lists and API-style SOSL braces. No JVM needed.
+#[test]
+fn jorje_probes() {
+    for line in include_str!("../scripts/jorje/cases.tsv")
+        .lines()
+        .filter(|s| !s.starts_with('#'))
+    {
+        let mut parts = line.splitn(3, '\t');
+        let label = parts.next().unwrap();
+        let ext = parts.next().unwrap();
+        let src = parts.next().unwrap();
+        let rejected = matches!(
+            label,
+            "single-statement-class"
+                | "multi-class"
+                | "bare-method"
+                | "annotation-constant"
+                | "annotation-integer"
+                | "remainder"
+                | "empty-statement"
+                | "do-single"
+                | "array-literal"
+                | "options-malformed"
+                | "sosl-outer-offset"
+        );
+        let cfg = Configuration::default();
+        let out = format_text(src, ext, &cfg);
+        assert_eq!(out.is_err(), rejected, "{label} {out:?}");
+        if let Ok(out) = out {
+            assert_eq!(format_text(&out, ext, &cfg).unwrap(), out, "{label}")
+        }
+    }
+}
+
+#[test]
+fn rejects_incomplete_query_extensions() {
+    for tail in [
+        "SET OPTIONS :",
+        "SET OPTIONS :opts(",
+        "WHERE Start__c = 25:00:00Z",
+        "WHERE FORMULA() = true",
+        "WITH Feature(enabled=)",
+        "USING LOOKUP OwnerId BIND Name='A' BIND Id='B'",
+    ] {
+        let src = format!("SELECT Id FROM Account {tail}");
+        assert!(
+            format_text(&src, "soql", &Configuration::default()).is_err(),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn standalone_queries_respect_extension_even_after_comments() {
+    for (ext, src, expected) in [
+        ("SOQL", "// search\nFIND {Ada}", "Expected a SELECT"),
+        (
+            "sosl",
+            "/* note */ SELECT Id FROM Account",
+            "Expected a FIND",
+        ),
+    ] {
+        assert!(
+            format_text(src, ext, &Configuration::default())
+                .unwrap_err()
+                .contains(expected)
+        );
+    }
+}
+
+#[test]
+fn contextual_names_and_compound_comments() {
+    stable(
+        "cls",
+        &[(
+            "public WITH /*keep*/ SHARING class Demo{void run(){a.update();a.this();a.select();}}",
+            "public with /*keep*/ sharing class Demo",
+        )],
+    );
+    stable(
+        "trigger",
+        &[(
+            "trigger T on Account(before /*event*/ insert){}",
+            "before /*event*/ insert",
+        )],
+    );
+    stable("apex", &[("Find f=new Find();find();", "find();")]);
+    stable(
+        "soql",
+        &[
+            (
+                "select fields,typeof,distance from Account where formula=1 and distance=2",
+                "SELECT fields, typeof, distance",
+            ),
+            (
+                "select Id from Account where Id not /*n*/ in :ids group /*g*/ by Id order /*o*/ by Id nulls /*l*/ last all /*a*/ rows",
+                "ORDER /*o*/ BY Id NULLS /*l*/ LAST\nALL /*a*/ ROWS",
+            ),
+            (
+                "select Id from Account for /*lock*/ update",
+                "FOR /*lock*/ UPDATE",
+            ),
+            ("select A.select from A", "SELECT A.select"),
+        ],
+    );
+}
+
+#[test]
+fn extended_query_syntax() {
+    stable(
+        "soql",
+        &[
+            (
+                "select fields(custom) fields from Account using scope mine,Contact c with UserId=:current.getId()",
+                "FIELDS(CUSTOM) fields",
+            ),
+            (
+                "select Id from A where T=12:34:56.000+01:00 and U=12:34:56-0500",
+                "12:34:56.000+01:00 AND U = 12:34:56-0500",
+            ),
+            (
+                "select Id from A where N=.5 and X=+5 and D=2024-01-01T00:00:00.1234Z",
+                "N = .5 AND X = +5",
+            ),
+            (
+                "select Id from A where Name like 'a\\%' and Id in :myMap.keySet() limit :limits.getMax() set options :builder.build()",
+                "LIMIT :limits.getMax()\nSET OPTIONS :builder.build()",
+            ),
+            (
+                "select Id from A using Foo(x=y) with Foo.Bar='x'",
+                "WITH Foo.Bar = 'x'",
+            ),
+        ],
+    );
+    stable(
+        "sosl",
+        &[
+            (
+                "find 'Ada' in custom fields returning ns.Account(Id) with PricebookId=null",
+                "RETURNING ns.Account(Id)",
+            ),
+            (
+                "find :terms[0] with Foo in ('x','y') using Foo search",
+                "FIND :terms[0]",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn reject_invalid_contexts() {
+    for (ext, sources) in [
+        (
+            "cls",
+            &[
+                "class A{Integer SeLeCt;}",
+                "class A{void update(){}}",
+                "class A{String a{get;get;}}",
+                "@A.B class A{}",
+                "@Foo(false) class A{}",
+                "class A{<T> T f(){}}",
+            ][..],
+        ),
+        (
+            "apex",
+            &[
+                "return a == b instanceof C;",
+                "return a instanceof C == b;",
+                "return [FIND {Ada}];",
+                "return 1_000;",
+                "return 1e3;",
+                "return 5D;",
+                "return 1f;",
+                r"return '\u0XYZ';",
+                r"return 'a\%b';",
+                r"return 'a\_b';",
+                "return 'a\nb';",
+            ],
+        ),
+        (
+            "soql",
+            &[
+                "select count from A",
+                "select Id from where",
+                "select Id from A where X=1L",
+                "select foo() from A",
+                "select foo(Id,Name) from A",
+                "select max(avg(sum(N))) from A",
+                "select typeof What end from A",
+                "select Id from A where T=12:34:56.0Z",
+                "select Id from A where X includes :vals",
+                "select Id from A where Id in (select Id from B order by Id limit 1)",
+                "select (select Id from B all rows) from A",
+                "select (select Id from B for update) from A",
+                "select (select Id from B set options :opts) from A",
+            ],
+        ),
+        (
+            "sosl",
+            &[
+                "find 'Ada' returning Account(Name n)",
+                "find 'Ada' returning A(Id) returning B(Id)",
+                "find 'Ada' with Network=:net",
+                "find 'Ada' with Foo=3",
+            ],
+        ),
+    ] {
+        for src in sources {
+            assert!(
+                format_text(src, ext, &Configuration::default()).is_err(),
+                "{src}"
+            );
+        }
+    }
+    stable(
+        "apex",
+        &[(
+            r"String text='\u00e9';Double d=1.2D;Long n=1L;",
+            "Double d = 1.2D;",
+        )],
+    );
+}

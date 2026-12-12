@@ -1,0 +1,612 @@
+// Adapted from ts-summit-ast tests/parser/{classMembers,switchParser}.test.ts
+// and tests/utils/{apexdocParse,apexdocDetect}.test.ts.
+use dprint_plugin_apex::{
+    Configuration,
+    apexdoc::{ApexDoc, BlockKind, InlineKind},
+    ast::{
+        AccessMode, Ast, CaseLabel, ClauseKind, DeclarationKind as D, DmlKind, ExpressionKind,
+        QueryKind, StatementKind, Syntax, TriggerEventKind, TypeKind,
+    },
+    format_text,
+};
+
+#[test]
+fn class_members() {
+    let src = "class Test { public Test(){} static { Integer x=1; } public class Inner{} public interface I{} public enum E{A,B} public String name{get;set;} public Integer count=0, size=1; @AuraEnabled public void run(){switch on x {when String s {break;} when else {break;}}} }";
+    let ast = Ast::parse(src, "cls").unwrap();
+    let class = ast.root().children().next().unwrap().declaration().unwrap();
+    let members: Vec<_> = class.members().collect();
+    assert_eq!(
+        members.iter().map(|d| d.kind).collect::<Vec<_>>(),
+        [
+            D::Constructor,
+            D::StaticInitializer,
+            D::Class,
+            D::Interface,
+            D::Enum,
+            D::Field,
+            D::Field,
+            D::Method
+        ]
+    );
+    assert_eq!(
+        members[4].members().last().unwrap().name().unwrap().text(),
+        "B"
+    );
+    assert!(members[5].is_property());
+    assert_eq!(
+        members[5].members().next().unwrap().name().unwrap().text(),
+        "get"
+    );
+    assert_eq!(
+        members[6]
+            .variables()
+            .map(|v| (
+                v.name().unwrap().text(),
+                v.initializer().unwrap().syntax.text()
+            ))
+            .collect::<Vec<_>>(),
+        [("count", "0"), ("size", "1")]
+    );
+    let run = members[7];
+    assert_eq!(
+        run.annotations().next().unwrap().name().unwrap().text(),
+        "AuraEnabled"
+    );
+    let switch = run
+        .body()
+        .unwrap()
+        .children()
+        .next()
+        .unwrap()
+        .statement()
+        .unwrap();
+    assert_eq!(switch.kind, StatementKind::Switch);
+    assert_eq!(switch.condition().unwrap().syntax.text(), "x");
+}
+
+#[test]
+fn structured_docs_and_offsets() {
+    let src = "/** Utilities */\r\nclass Math {\r\n/** Adds é.\r\n * @param a First\r\n * continued on next line\r\n * @param b Second\r\n * @return Sum\r\n * @throws ArithmeticException Overflow\r\n * @group Utilities Helper methods\r\n * @see Math#add(int, int) See also\r\n * @example {@code Integer result=add(5,3); }\r\n * @custom {@link Math#add(int, int) Add numbers}\r\n */ @AuraEnabled public Integer add(Integer a,Integer b){return a+b*2;} }";
+    let ast = Ast::parse(src, "cls").unwrap();
+    let class = ast.root().children().find_map(Syntax::declaration).unwrap();
+    assert_eq!(class.doc().unwrap().description, "Utilities");
+    let add = class.members().next().unwrap();
+    assert_eq!(add.ty().unwrap().text(), "Integer");
+    assert_eq!(add.parameters().count(), 2);
+    let doc = add.doc().unwrap();
+    assert_eq!(doc.description, "Adds é.");
+    assert_eq!(&src[doc.range], doc.raw);
+    assert_eq!(doc.tags.len(), 8);
+    assert_eq!(doc.tags[0].description, "First\ncontinued on next line");
+    assert_eq!(&src[doc.tags[1].subject_range.clone().unwrap()], "b");
+    assert_eq!(doc.tags[3].subject, Some("ArithmeticException"));
+    assert_eq!(doc.tags[4].subject, Some("Utilities Helper methods"));
+    assert_eq!(doc.tags[5].subject, Some("Math#add(int, int)"));
+    assert_eq!(doc.tags[7].kind, BlockKind::Custom);
+    assert_eq!(doc.inline[0].code().unwrap().root().children().count(), 1);
+    assert_eq!(
+        doc.inline[1].link(),
+        Some(("Math#add(int, int)", "Add numbers"))
+    );
+    assert_eq!(
+        &src[doc.inline[1].range.clone()],
+        "{@link Math#add(int, int) Add numbers}"
+    );
+    assert_eq!(
+        ast.root()
+            .at(src.find("Arithmetic").unwrap())
+            .unwrap()
+            .text(),
+        doc.raw
+    );
+    let result = add
+        .body()
+        .unwrap()
+        .children()
+        .next()
+        .unwrap()
+        .statement()
+        .unwrap()
+        .expression()
+        .unwrap();
+    assert_eq!(result.operator(), Some("+"));
+    assert_eq!(result.right().unwrap().operator(), Some("*"));
+}
+
+#[test]
+fn doc_boundaries() {
+    assert!(ApexDoc::parse("/* ordinary */").is_none());
+    assert_eq!(ApexDoc::parse("/** */").unwrap().description, "");
+    let doc=ApexDoc::parse("  /** {@hidden internal} {@literal don't {@code x}}\n * {@code\n * @param fake\n * }\n * @author Jane Doe\n * @since 1.2\n * @version 2\n * @deprecated See {@link \"My Label\"}\n * @param\n */").unwrap();
+    assert_eq!(doc.inline.len(), 4);
+    assert_eq!(doc.inline[1].kind, InlineKind::Literal);
+    assert_eq!(doc.inline[3].link(), Some(("\"My Label\"", "")));
+    assert_eq!(
+        doc.tags.iter().map(|t| t.kind).collect::<Vec<_>>(),
+        [
+            BlockKind::Author,
+            BlockKind::Since,
+            BlockKind::Version,
+            BlockKind::Deprecated,
+            BlockKind::Param
+        ]
+    );
+    assert!(doc.tags[4].subject.is_none());
+    let ast = Ast::parse("class C {/** old */ // intervening\n void f(){} }", "cls").unwrap();
+    assert!(
+        ast.root()
+            .children()
+            .next()
+            .unwrap()
+            .declaration()
+            .unwrap()
+            .members()
+            .next()
+            .unwrap()
+            .doc()
+            .is_none()
+    );
+}
+
+#[test]
+fn query_views() {
+    let ast = Ast::parse(
+        "return [select Id from Account set options :builder.build()];",
+        "apex",
+    )
+    .unwrap();
+    let expr = ast
+        .root()
+        .children()
+        .next()
+        .unwrap()
+        .statement()
+        .unwrap()
+        .expression()
+        .unwrap();
+    let query = expr.query().unwrap();
+    assert_eq!(query.kind, QueryKind::Soql);
+    let option = query.clauses().last().unwrap();
+    assert_eq!(option.kind, ClauseKind::SetOptions);
+    assert_eq!(
+        option.bind().unwrap().expression().unwrap().kind,
+        ExpressionKind::Call
+    );
+    let ast = Ast::parse(
+        "select Id from Data__dll set options (dataspace=:tenant)",
+        "soql",
+    )
+    .unwrap();
+    let clause = ast
+        .root()
+        .children()
+        .find_map(Syntax::query)
+        .unwrap()
+        .clauses()
+        .last()
+        .unwrap();
+    let (key, value) = clause.options().next().unwrap();
+    assert_eq!((key.text(), value.text()), ("dataspace", ":tenant"));
+    assert!(clause.bind().is_none());
+    let ast = Ast::parse("FIND :term RETURNING Account(Id)", "sosl").unwrap();
+    let query = ast.root().children().find_map(Syntax::query).unwrap();
+    assert_eq!(query.kind, QueryKind::Sosl);
+    assert_eq!(
+        query.clauses().next().unwrap().bind().unwrap().text(),
+        "term"
+    );
+}
+
+// Based on prettier-plugin-apex-imo/tests/__fixtures__/apexdoc-multiple-blocks.
+#[test]
+fn separate_examples_and_literal_text() {
+    let src = "class Test {/** {@code List<String> a=new List<String>{'x','y'}; } */ void f(){} /** {@literal {@code Integer i=1; }} {@code Map<String,Integer> m=new Map<String,Integer>{'a'=>1,'b'=>2}; } */void g(){} }";
+    let cfg = Configuration::default();
+    let out = format_text(src, "cls", &cfg).unwrap();
+    assert!(
+        out.contains("'x',")
+            && out.contains("'a' => 1,")
+            && out.contains("{@literal {@code Integer i=1; }}"),
+        "{out}"
+    );
+    assert_eq!(format_text(&out, "cls", &cfg).unwrap(), out);
+}
+
+#[test]
+fn summit_link_labels_and_trailing_example_comment() {
+    let doc=ApexDoc::parse(r#"/** See {@link Math#add(int, int) Add} and {@link "MyType"} or {@link <a href="https://x">Doc</a>}.
+ * @example {@code Integer result = add(5, 3); // returns 8}
+ */"#).unwrap();
+    assert_eq!(doc.description, "See Add and MyType or Doc.");
+    assert!(doc.inline.last().unwrap().code().is_some());
+}
+
+#[test]
+fn named_units_and_anonymous_map() {
+    // ts-summit-ast/tests/fixtures/vardecl.cls is a script.
+    let src = "Map<String, String> MyStrings = new Map<String, String>{'a' => 'b', 'c' => 'd'.toUpperCase()};";
+    assert!(Ast::parse(src, "cls").is_err());
+    let ast = Ast::parse(src, "apex").unwrap();
+    let var = ast.root().children().find_map(Syntax::declaration).unwrap();
+    assert_eq!(var.name().unwrap().text(), "MyStrings");
+    assert_eq!(var.ty().unwrap().text(), "Map<String, String>");
+    assert!(Ast::parse("class Test{}", "trigger").is_err());
+}
+
+// The documented precedence puts relational comparisons above equality.
+// Check every ordered pair in the audit, including the 20 Jorje differences.
+#[test]
+fn operator_grouping() {
+    let levels = [
+        "??",
+        "||",
+        "&&",
+        "|",
+        "^",
+        "&",
+        "== != === !== <> < > <= >=",
+        "<< >> >>>",
+        "+ -",
+        "* /",
+    ];
+    let ops: Vec<_> = levels
+        .iter()
+        .enumerate()
+        .flat_map(|(level, ops)| ops.split_whitespace().map(move |op| (level, op)))
+        .collect();
+    for &(i, first) in &ops {
+        for &(j, second) in &ops {
+            let src = format!("return a {first} b {second} c;");
+            let ast = Ast::parse(&src, "apex").unwrap();
+            let expr = ast
+                .root()
+                .children()
+                .find_map(Syntax::statement)
+                .unwrap()
+                .expression()
+                .unwrap();
+            assert_eq!(
+                expr.left().unwrap().kind == ExpressionKind::Binary,
+                i >= j,
+                "{src}"
+            );
+        }
+    }
+}
+
+#[test]
+fn branch_loop_and_exception_scopes() {
+    let ast=Ast::parse("for (Account a : accounts) if(ok) update as user a; else delete a; try{run();}catch(DmlException e){throw e;}finally{cleanup();}","apex").unwrap();
+    let mut stmts = ast.statements();
+    let foreach = stmts.next().unwrap();
+    let (ty, name) = foreach.loop_variable().unwrap();
+    assert_eq!((ty.syntax.text(), name.text()), ("Account", "a"));
+    assert_eq!(foreach.expression().unwrap().syntax.text(), "accounts");
+    let branch = foreach.body().unwrap();
+    assert_eq!(
+        branch.condition().unwrap().operand().unwrap().syntax.text(),
+        "ok"
+    );
+    let update = branch.body().unwrap().expression().unwrap().dml().unwrap();
+    assert_eq!(update.target().unwrap().syntax.text(), "a");
+    assert_eq!(update.access_mode(), Some(AccessMode::User));
+    assert_eq!(
+        branch
+            .alternative()
+            .unwrap()
+            .expression()
+            .unwrap()
+            .dml()
+            .unwrap()
+            .kind,
+        DmlKind::Delete
+    );
+    let attempt = stmts.next().unwrap();
+    let (param, body) = attempt.catches().next().unwrap();
+    assert_eq!(param.ty().unwrap().text(), "DmlException");
+    assert_eq!(body.statements().next().unwrap().kind, StatementKind::Throw);
+    assert_eq!(attempt.finally().unwrap().syntax.text(), "{cleanup();}");
+}
+
+#[test]
+fn trigger_switch_patterns_and_dml() {
+    let ast=Ast::parse("trigger T on Account(before insert,after update){switch on x {when Account a{upsert as system a Account.Id;} when 1,2{} when null{} when else{}}}","trigger").unwrap();
+    let trigger = ast.declarations().next().unwrap();
+    assert_eq!(trigger.trigger_target().unwrap().text(), "Account");
+    assert_eq!(
+        trigger.events().map(|e| e.kind).collect::<Vec<_>>(),
+        [
+            TriggerEventKind::BeforeInsert,
+            TriggerEventKind::AfterUpdate
+        ]
+    );
+    let switch = trigger.statements().next().unwrap();
+    assert_eq!(switch.body().unwrap().kind, StatementKind::Block);
+    let cases = switch.cases().collect::<Vec<_>>();
+    let CaseLabel::Pattern { ty, name } = cases[0].label else {
+        panic!()
+    };
+    assert_eq!((ty.syntax.text(), name.text()), ("Account", "a"));
+    let upsert = cases[0]
+        .body
+        .statements()
+        .next()
+        .unwrap()
+        .expression()
+        .unwrap()
+        .dml()
+        .unwrap();
+    assert_eq!(upsert.kind, DmlKind::Upsert);
+    assert_eq!(upsert.upsert_key().unwrap().text(), "Account.Id");
+    assert_eq!(upsert.access_mode(), Some(AccessMode::System));
+    assert_eq!(
+        cases[1]
+            .values()
+            .map(|e| e.syntax.text())
+            .collect::<Vec<_>>(),
+        ["1", "2"]
+    );
+    assert_eq!(cases[2].values().next().unwrap().syntax.text(), "null");
+    assert!(matches!(cases[3].label, CaseLabel::Else));
+}
+
+#[test]
+fn types_annotations_and_expressions() {
+    let ast=Ast::parse("class C{@AuraEnabled(cacheable=true) public static Map<String,List<Account[]>> get(){return ok ? data?.values[0] : (Account)other;}}","cls").unwrap();
+    let member = ast.declarations().next().unwrap().members().next().unwrap();
+    let (key, val) = member
+        .annotations()
+        .next()
+        .unwrap()
+        .annotation_arguments()
+        .next()
+        .unwrap();
+    assert_eq!(
+        (key.unwrap().text(), val.syntax.text()),
+        ("cacheable", "true")
+    );
+    assert_eq!(
+        member.modifiers().map(Syntax::text).collect::<Vec<_>>(),
+        ["public", "static"]
+    );
+    let ty = member.ty().unwrap().type_ref().unwrap();
+    assert_eq!(ty.kind, TypeKind::Generic);
+    let array = ty.arguments().last().unwrap().arguments().next().unwrap();
+    assert_eq!(array.element().unwrap().syntax.text(), "Account");
+    let (cond, yes, no) = member
+        .statements()
+        .next()
+        .unwrap()
+        .expression()
+        .unwrap()
+        .conditional()
+        .unwrap();
+    assert_eq!(cond.syntax.text(), "ok");
+    let (field, index) = yes.indexed().unwrap();
+    assert!(field.is_safe_navigation());
+    assert_eq!(index.syntax.text(), "0");
+    assert_eq!(no.type_ref().unwrap().syntax.text(), "Account");
+    assert_eq!(no.operand().unwrap().syntax.text(), "other");
+    let ast = Ast::parse("return new Map<String,Integer>{'a'=>1,'b'=>2};", "apex").unwrap();
+    let map = ast.statements().next().unwrap().expression().unwrap();
+    let (key, value) = map.entries().last().unwrap();
+    assert_eq!(
+        (key.unwrap().syntax.text(), value.syntax.text()),
+        ("'b'", "2")
+    );
+}
+
+#[test]
+fn query_binds_stay_in_their_own_scope() {
+    let src = "return [SELECT Id,(SELECT Id FROM Contacts WHERE Name=:term) FROM Account WHERE Id IN :ids AND OwnerId=:user.Id LIMIT :n SET OPTIONS :opts];";
+    let ast = Ast::parse(src, "apex").unwrap();
+    let query = ast
+        .statements()
+        .next()
+        .unwrap()
+        .expression()
+        .unwrap()
+        .query()
+        .unwrap();
+    assert_eq!(
+        query.binds().map(Syntax::text).collect::<Vec<_>>(),
+        ["ids", "user.Id", "n", "opts"]
+    );
+    let child = query.subqueries().next().unwrap();
+    assert_eq!(
+        child.binds().map(Syntax::text).collect::<Vec<_>>(),
+        ["term"]
+    );
+    let filter = query
+        .clauses()
+        .find(|c| c.kind == ClauseKind::Where)
+        .unwrap();
+    assert_eq!(
+        filter.binds().map(Syntax::text).collect::<Vec<_>>(),
+        ["ids", "user.Id"]
+    );
+    assert!(filter.bind().is_none());
+    let sosl = Ast::parse(
+        "FIND :term RETURNING Account(Id WHERE Name=:key LIMIT :cap)",
+        "sosl",
+    )
+    .unwrap();
+    assert_eq!(
+        sosl.query()
+            .unwrap()
+            .binds()
+            .map(Syntax::text)
+            .collect::<Vec<_>>(),
+        ["term", "key", "cap"]
+    );
+}
+
+#[test]
+fn apexdoc_display_and_malformed_link_recovery() {
+    let src = "class C {/**\r\n * @description Résumé of {@link C#go(String) go} with {@literal <T>}.\r\n * @param key See {@link Account Name} or {@code null}\r\n * @custom {@link broken\r\n * @return {@link Result valid result}\r\n * @custom Other\r\n */ String go(String key){return key;} }";
+    let ast = Ast::parse(src, "cls").unwrap();
+    let doc = ast
+        .declarations()
+        .next()
+        .unwrap()
+        .members()
+        .next()
+        .unwrap()
+        .doc()
+        .unwrap();
+    assert_eq!(doc.description, "Résumé of go with <T>.");
+    let param = doc.parameter("KEY").unwrap();
+    assert_eq!(param.description, "See Name or null");
+    assert_eq!(doc.inline_in(param.range.clone()).len(), 2);
+    assert_eq!(doc.tags_of(BlockKind::Custom).count(), 2);
+    let bad = doc.inline.iter().find(|t| !t.closed).unwrap();
+    assert_eq!(&src[bad.range.clone()], "{@link broken");
+    assert_eq!(
+        doc.tags_of(BlockKind::Return).next().unwrap().description,
+        "valid result"
+    );
+    let out = format_text(src, "cls", &Configuration::default()).unwrap();
+    assert!(out.contains("{@link broken\n * @return"));
+}
+
+#[test]
+fn query_predicates_and_search_results() {
+    use dprint_plugin_apex::ast::PredicateKind;
+    let ast=Ast::parse("SELECT Name, COUNT(Id) total FROM Account WHERE (Id IN :ids OR Name LIKE :prefix) AND Active__c=true GROUP BY Name HAVING COUNT(Id)>1","soql").unwrap();
+    let q = ast.query().unwrap();
+    let filter = q.clauses().find_map(|c| c.predicate()).unwrap();
+    assert_eq!(filter.kind, PredicateKind::And);
+    let nested = filter.terms().next().unwrap();
+    assert_eq!(nested.kind, PredicateKind::Or);
+    let (left, op, right) = nested.terms().last().unwrap().comparison().unwrap();
+    assert_eq!(
+        (left.text(), op.text(), right.text()),
+        ("Name", "LIKE", ":prefix")
+    );
+    let having = q.clauses().find_map(|c| c.having()).unwrap();
+    assert_eq!(
+        having.predicate().unwrap().comparison().unwrap().0.text(),
+        "COUNT(Id)"
+    );
+    let ast = Ast::parse(
+        "FIND :term RETURNING Account(Id,Name WHERE Name=:key LIMIT :cap),Contact(Id)",
+        "sosl",
+    )
+    .unwrap();
+    let results = ast
+        .query()
+        .unwrap()
+        .clauses()
+        .flat_map(|c| c.returning())
+        .collect::<Vec<_>>();
+    assert_eq!(results[0].object.text(), "Account");
+    assert_eq!(
+        results[0].fields().map(Syntax::text).collect::<Vec<_>>(),
+        ["Id", "Name"]
+    );
+    assert_eq!(
+        results[0]
+            .clauses()
+            .flat_map(|c| c.binds())
+            .map(Syntax::text)
+            .collect::<Vec<_>>(),
+        ["key", "cap"]
+    );
+    assert_eq!(results[1].object.text(), "Contact");
+}
+
+#[test]
+fn loop_fields_and_positioned_errors() {
+    let ast = Ast::parse("for (Integer i=0; i<10; i++) {run();}", "apex").unwrap();
+    let loop_stmt = ast.statements().next().unwrap();
+    assert_eq!(
+        loop_stmt
+            .initializers()
+            .next()
+            .unwrap()
+            .declaration()
+            .unwrap()
+            .name()
+            .unwrap()
+            .text(),
+        "i"
+    );
+    assert_eq!(
+        loop_stmt
+            .updates()
+            .map(|e| e.syntax.text())
+            .collect::<Vec<_>>(),
+        ["i++"]
+    );
+    let invalid = "class Broken {";
+    assert_eq!(
+        Ast::parse(invalid, "cls").err(),
+        format_text(invalid, "cls", &Configuration::default()).err()
+    );
+}
+
+#[test]
+fn assignment_variadics_and_nested_binds() {
+    let ast = Ast::parse(
+        "class A{void f(String... args){System.runAs(user,other){} return a ? b : c = d;}}",
+        "cls",
+    )
+    .unwrap();
+    let method = ast.declarations().next().unwrap().members().next().unwrap();
+    assert!(method.parameters().next().unwrap().is_variadic());
+    let mut body = method.statements();
+    assert_eq!(body.next().unwrap().run_as_arguments().count(), 2);
+    let assignment = body.next().unwrap().expression().unwrap();
+    assert_eq!(assignment.kind, ExpressionKind::Assignment);
+    assert!(assignment.left().unwrap().conditional().is_some());
+
+    let ast=Ast::parse("SELECT Id,(SELECT Id FROM Contacts WHERE Id=:ids[0]) FROM Account WHERE Name LIKE :prefix+'%' LIMIT :limits.getMax()","soql").unwrap();
+    let query = ast.query().unwrap();
+    assert_eq!(query.binds().count(), 2);
+    assert_eq!(
+        query.all_binds().map(Syntax::text).collect::<Vec<_>>(),
+        ["ids[0]", "prefix+'%'", "limits.getMax()"]
+    );
+    let ast = Ast::parse("FIND 'Ada' RETURNING ns.Account(Id)", "sosl").unwrap();
+    assert_eq!(
+        ast.query()
+            .unwrap()
+            .clauses()
+            .flat_map(|c| c.returning())
+            .next()
+            .unwrap()
+            .object
+            .text(),
+        "ns.Account"
+    );
+}
+
+#[test]
+fn apexdoc_group_and_inline_recovery() {
+    let src = "/** See {@link broken then {@link Account Name}.\n * @group Account Query Helpers\n * Continued notes\n * @example {@code\n *   // } is text\n *   String key='}';\n *   @isTest class Sample {}\n * }\n * @return Done\n */";
+    let doc = ApexDoc::parse(src).unwrap();
+    assert!(!doc.inline[0].closed);
+    assert_eq!(doc.description, "See {@link broken then Name.");
+    assert_eq!(doc.tags[0].subject, Some("Account Query Helpers"));
+    assert_eq!(doc.tags[0].description, "Continued notes");
+    assert_eq!(doc.tags.len(), 3);
+    assert!(
+        doc.inline
+            .last()
+            .unwrap()
+            .content
+            .contains("@isTest class Sample")
+    );
+}
+
+#[test]
+fn unclosed_examples_leave_following_block_tags_visible() {
+    for kind in ["code", "literal", "link"] {
+        let raw = format!("/** {{@{kind} broken\n * @param id Record\n * @return Done\n */");
+        let doc = ApexDoc::parse(&raw).unwrap();
+        assert!(!doc.inline[0].closed);
+        assert_eq!(doc.parameter("id").unwrap().description, "Record");
+        assert_eq!(doc.tags.last().unwrap().kind, BlockKind::Return);
+    }
+}

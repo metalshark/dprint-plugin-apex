@@ -1,0 +1,175 @@
+use dprint_plugin_apex::{Configuration, format_text};
+
+fn check(src: &str, ext: &str, expected: &str) {
+    let cfg = Configuration::default();
+    let out = format_text(src, ext, &cfg).unwrap();
+    assert_eq!(out, expected);
+    assert_eq!(format_text(&out, ext, &cfg).unwrap(), out);
+}
+
+#[test]
+fn declarations_and_collections() {
+    check(
+        "@istest PUBLIC CLASS Example{final static public boolean ok=TRUE;private map<string,integer> items=new map<string,integer>{'a'=>1,'b'=>2};}",
+        "cls",
+        "@IsTest
+public class Example {
+  public static final Boolean ok = true;
+  private Map<String, Integer> items = new Map<String, Integer>{
+    'a' => 1,
+    'b' => 2
+  };
+}
+",
+    );
+}
+#[test]
+fn trigger_and_bind_expression() {
+    check(
+        "trigger Cases on Case(before insert,after update){for(Case c:Trigger.new){c.Subject=c.Account?.Name??'unknown';}}",
+        "trigger",
+        "trigger Cases on Case (before insert, after update) {
+  for (Case c : Trigger.new) {
+    c.Subject = c.Account?.Name ?? 'unknown';
+  }
+}
+",
+    );
+    check(
+        "Account a=[select Id,(select Name from Contacts) from Account where Id=:ids[0] limit 1];",
+        "apex",
+        "Account a = [
+  SELECT Id, (SELECT Name FROM Contacts)
+  FROM Account
+  WHERE Id = :ids[0]
+  LIMIT 1
+];
+",
+    );
+}
+
+#[test]
+fn query_languages() {
+    check(
+        "find {A* OR B} in all fields returning Account(Id,Name),Contact(Id)",
+        "sosl",
+        "FIND {A* OR B}
+IN ALL FIELDS
+RETURNING Account(Id, Name), Contact(Id)
+",
+    );
+    check(
+        "select count(Id) from Account where CreatedDate=last_n_days:30 group by Industry",
+        "soql",
+        "SELECT COUNT(Id)
+FROM Account
+WHERE CreatedDate = LAST_N_DAYS:30
+GROUP BY Industry
+",
+    );
+    check(
+        "Object matches=[find 'Rare Case' in name fields returning Contact(Id)];",
+        "apex",
+        "Object matches = [
+  FIND 'Rare Case'
+  IN NAME FIELDS
+  RETURNING Contact(Id)
+];
+",
+    );
+}
+
+#[test]
+fn docs_and_trivia() {
+    check(
+        "class A{/** Example\n * {@code list<string> s=new list<string>{'}','b'}; }\n * @see Other\n */void f(){// comment\nSystem.debug('Hi'); // end\n}}",
+        "cls",
+        "class A {
+  /**
+   * Example
+   * {@code
+   * List<String> s = new List<String>{
+   *   '}',
+   *   'b'
+   * };
+   * }
+   * @see Other
+   */
+  void f() {
+    // comment
+    System.debug('Hi'); // end
+  }
+}
+",
+    );
+    check(
+        "// prettier-ignore\nInteger   a=1;\nInteger b=2;",
+        "apex",
+        "// prettier-ignore\nInteger   a=1;\nInteger b = 2;\n",
+    );
+    check(
+        "/** {@code not valid.. } */ class X{}",
+        "cls",
+        "/** {@code not valid.. } */\nclass X {}\n",
+    );
+}
+
+#[test]
+fn width_and_endings() {
+    let cfg = Configuration {
+        line_width: 24,
+        use_tabs: true,
+        new_line_kind: dprint_core::configuration::NewLineKind::CarriageReturnLineFeed,
+        ..Default::default()
+    };
+    let src = "select Id,Name,AccountId,Email from Contact";
+    let out = format_text(src, "soql", &cfg).unwrap();
+    assert_eq!(
+        out,
+        "SELECT\r\n\tId,\r\n\tName,\r\n\tAccountId,\r\n\tEmail\r\nFROM Contact\r\n"
+    );
+    assert_eq!(format_text(&out, "soql", &cfg).unwrap(), out);
+}
+#[test]
+fn rejects_invalid_files() {
+    for (ext, src) in [
+        ("cls", "class X{"),
+        ("soql", "select from"),
+        ("sosl", "find {"),
+    ] {
+        assert!(format_text(src, ext, &Configuration::default()).is_err())
+    }
+}
+#[test]
+fn hidden_tokens_and_literals() {
+    check(
+        "Object v=Package.Version.1.0;String s='a  {b}';",
+        "apex",
+        "Object v = Package.Version.1.0;\nString s = 'a  {b}';\n",
+    );
+}
+
+#[test]
+fn adjacent_signs_keep_their_lexical_boundaries() {
+    for expr in ["- -x", "+ +x", "- --x", "+ ++x", "a++ + ++b", "a - -b"] {
+        check(
+            &format!("return {expr};"),
+            "apex",
+            &format!("return {expr};\n"),
+        );
+    }
+}
+
+#[test]
+fn trailing_example_comments_do_not_consume_links() {
+    let src = "/** Example {@code Integer x=1; // result} and {@link Account} */";
+    let doc = dprint_plugin_apex::apexdoc::ApexDoc::parse(src).unwrap();
+    assert_eq!(doc.inline.len(), 2);
+    assert_eq!(doc.inline[0].content, "Integer x=1; // result");
+    assert_eq!(doc.inline[1].link(), Some(("Account", "")));
+    check(
+        src,
+        "apex",
+        "/** Example {@code Integer x = 1; // result } and {@link Account} */\n",
+    );
+}

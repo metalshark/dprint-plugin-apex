@@ -1,0 +1,79 @@
+# label	extension	source
+class	cls	public with sharing class C { public Integer size { get; private set; } }
+anonymous	apex	List<Account> rows=[SELECT Id FROM Account];
+single-statement-class	cls	Integer x=1;
+multi-class	cls	class A {} class B {}
+bare-method	cls	public void m() {}
+generic-class	cls	public class C<T> { T x; }
+qualified-stub	cls	global class Outer.Inner { global Outer.Inner() {} }
+qualified-constructor	cls	class Outer {class Inner { public Outer.Inner() {} }}
+annotation-constant	cls	@IsTest(SeeAllData=FLAG) class C {}
+annotation-integer	cls	@Foo(n=42) class C {}
+annotation-string	cls	@Foo(n='value') class C {}
+test-annotation	cls	@IsTest(SeeAllData=true) class C {}
+string-literal	apex	String s='can\'t';
+null-coalescing	apex	String s = a ?? b ?? c;
+safe-navigation	apex	String s = account?.Owner?.Name;
+remainder	apex	Integer r=10%3;
+bit-shift	apex	Integer i=5; i >>>= 2;
+empty-statement	apex	;
+do-single	apex	do i++; while(i < 4);
+for-single	apex	for(Integer i=0;i<2;i++) x++;
+array-literal	apex	Integer[] xs = new Integer[]{1,2,};
+switch	apex	switch on x {when 1, 2 {f();} when else {g();}}
+run-as	apex	System.runAs(u){insert as user records;}
+trigger	trigger	trigger C on Account (after undelete) {}
+before-undelete	trigger	trigger C on Account (before undelete) {}
+qualified-trigger	trigger	trigger C on ns.Account (after insert) {}
+bulk-trigger	trigger	trigger C on Account bulk (after insert) {}
+simple-query	soql	SELECT Id FROM Account
+relative-soql	soql	SELECT Id FROM Contact WHERE CreatedDate = LAST_N_DAYS:7
+time-literal	soql	SELECT Id FROM Shift__c WHERE Start__c = 12:30:00.000Z
+time-no-ms	soql	SELECT Id FROM Shift__c WHERE Start__c = 12:30:00Z
+time-embedded	apex	Object o=[SELECT Id FROM Shift__c WHERE Start__c = 12:30:00.000Z];
+datetime-offset	soql	SELECT Id FROM Account WHERE CreatedDate > 2026-10-01T00:00:00+0100
+formula	soql	SELECT Id FROM Account WHERE FORMULA('AnnualRevenue > 0') = true
+formula-embedded	apex	Object o=[SELECT Id FROM Account WHERE FORMULA('AnnualRevenue > 0') = true];
+relationship-alias	soql	SELECT Id,(SELECT Name FROM Contacts) children FROM Account
+typeof-alias	soql	SELECT TYPEOF What WHEN Account THEN Name END target FROM Event
+count	soql	SELECT COUNT() FROM Account
+fields	soql	SELECT FIELDS(STANDARD) FROM Account LIMIT 10
+distance	soql	SELECT DISTANCE(Location__c,GEOLOCATION(37,-122),'mi') FROM Store__c
+where-calc	soql	SELECT Id FROM Account WHERE A__c - B__c > 2
+order-alias	soql	SELECT Id FROM Account a ORDER BY a.Name DESC NULLS LAST
+group	soql	SELECT Name, COUNT(Id) n FROM Account GROUP BY Name HAVING COUNT(Id)>1
+bind-apex	apex	Object o=[SELECT Id FROM Account WHERE Id IN :ids];
+bind-soql	soql	SELECT Id FROM Account WHERE Id IN :ids
+bind-limit	soql	SELECT Id FROM Account LIMIT :numRows
+bind-offset	soql	SELECT Id FROM Account LIMIT 10 OFFSET :startAt
+bind-post-limit	soql	SELECT Id FROM Account LIMIT 2 BIND Name='A'
+bind-lookup	soql	SELECT Id FROM Account USING LOOKUP OwnerId BIND Name='A'
+named-scope	soql	SELECT Id FROM Account USING SCOPE Mine
+listview-id	soql	SELECT Id FROM Account USING ListView(id=recent)
+with-tuple	soql	SELECT Id FROM Account WITH Feature(enabled=true, size=3)
+with-value	soql	SELECT Id FROM Account WITH Division = 'West'
+with-user-mode	soql	SELECT Id FROM Account WITH USER_MODE
+with-flags	soql	SELECT Id FROM Account WITH SECURITY_ENFORCED WITH OTHER
+all-rows	soql	SELECT Id FROM Account ALL ROWS
+all-rows-apex	apex	Object o=[SELECT Id FROM Account ALL ROWS];
+options-single	soql	SELECT Id FROM Sample__dll SET OPTIONS (dataspace='default')
+options-list	soql	SELECT Id FROM Sample__dll SET OPTIONS (dataspace='default',honorEmptyStrings=true)
+options-apex	apex	Object o=[SELECT Id FROM Sample__dll SET OPTIONS (dataspace='default')];
+options-bound	soql	SELECT Id FROM Sample__dll SET OPTIONS :opts
+options-bound-apex	apex	Object o=[SELECT Id FROM Sample__dll SET OPTIONS :opts];
+options-bound-method	apex	Object o=[SELECT Id FROM Sample__dll SET OPTIONS :builder.build()];
+options-bind-value	apex	Object o=[SELECT Id FROM Sample__dll SET OPTIONS (dataspace=:tenant)];
+options-malformed	soql	SELECT Id FROM Sample__dll SET OPTIONS ()
+sosl-braces	sosl	FIND {Ada} IN NAME FIELDS RETURNING Contact(Id)
+sosl-quotes	sosl	FIND 'Ada' IN NAME FIELDS RETURNING Contact(Id)
+sosl-apex	apex	Object o=[FIND 'Ada' IN NAME FIELDS RETURNING Contact(Id)];
+sosl-bind	apex	Object o=[FIND :term RETURNING Account(Id)];
+sosl-pricebook	apex	Object o=[FIND 'x' RETURNING Product2(Id) WITH PricebookId = 'x'];
+sosl-pricebook-list	apex	Object o=[FIND 'x' RETURNING Product2(Id) WITH PricebookId IN ('x','y')];
+sosl-highlight	apex	Object o=[FIND 'x' RETURNING Account(Id) WITH HIGHLIGHT];
+sosl-snippet	apex	Object o=[FIND 'x' RETURNING Account(Id) WITH SNIPPET(target_length=30)];
+sosl-with-null	apex	Object o=[FIND 'x' RETURNING Account(Id) WITH NETWORK = null];
+sosl-outer-offset	apex	Object o=[FIND 'x' RETURNING Account(Id) LIMIT 10 OFFSET 1];
+sosl-inner-offset	apex	Object o=[FIND 'x' RETURNING Account(Id LIMIT 10 OFFSET 1)];
+sosl-with-flag	apex	Object o=[FIND 'x' RETURNING Account(Id) WITH CustomFlag];
+sosl-bind-after-limit	apex	Object o=[FIND 'x' RETURNING Contact(Id LIMIT 5 BIND Name='A')];

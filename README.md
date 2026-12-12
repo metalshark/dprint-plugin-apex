@@ -1,0 +1,140 @@
+# dprint-plugin-apex
+
+A standalone Salesforce Apex language plugin for the [Biome language-plugin fork](https://github.com/metalshark/biome) and [dprint](https://dprint.dev). Copy one `plugin.wasm` into a project. Biome provides formatting, syntax diagnostics, lint and syntax-tree inspection. dprint provides formatting. The module implements dprint schema 4 and Biome lint extension v1.
+
+| Extension | Input |
+| --- | --- |
+| `.cls` | Classes, interfaces and enums |
+| `.trigger` | Triggers |
+| `.apex` | Anonymous Apex |
+| `.soql` | Standalone SOQL |
+| `.sosl` | Standalone SOSL with braced, quoted or bound search terms |
+
+Apex files can contain bracketed SOQL and SOSL, including Apex bind expressions. The [local Salesforce grammars](grammar/README.md) and parser run inside the module. No Jorje service, JVM, Node process, Salesforce connection or sibling checkout is needed.
+
+See the [language reference guide](docs/references.md) for Apex, ApexDoc, SOQL and SOSL syntax, official Salesforce links and a searchable reference lookup.
+
+## Build
+
+Install Rust via rustup, Clang with a WebAssembly backend and `shasum`. From the project root run
+
+```sh
+./scripts/build.sh
+```
+
+Cargo generates a single Tree-sitter parser for Apex, SOQL and SOSL from the bundled grammars. The script uses the Rust toolchain’s LLVM archiver and prints the SHA-256 of the resulting `plugin.wasm`. Cargo fetches the pinned [Biome plugin SDK](https://github.com/metalshark/biome-plugin-sdk) and dependencies on first build. Only the Wasm file is needed at runtime.
+
+## Biome
+
+Build the Biome fork with `cargo build --locked -p biome_cli --features language_plugin` or use an existing build with WebAssembly language-plugin support. A Biome installation limited to GritQL lint plugins cannot load this module. Put `plugin.wasm` next to `biome.json` and replace the checksum below with the 64 hexadecimal characters printed by the build.
+
+```json
+{
+  "plugins": [
+    {
+      "path": "./plugin.wasm",
+      "checksum": "<sha256>",
+      "options": { "indentWidth": 2, "lineWidth": 100 }
+    }
+  ]
+}
+```
+
+```sh
+biome format --write force-app
+biome lint force-app
+biome lint --only=apex/performance/noQueryInLoop force-app
+```
+
+The following rules report warnings. They inspect syntax and do not resolve symbols against an org. No automatic edits are offered.
+
+| Rule | Checks |
+| --- | --- |
+| `performance/noQueryInLoop` | Embedded queries and common Database query calls in repeated code. A query supplying a for-each loop is evaluated outside that loop. |
+| `performance/noDmlInLoop` | DML statements and common Database DML calls in loops |
+| `suspicious/noDebug` | Calls to System.debug |
+| `correctness/noUnknownApexDocParam` | ApexDoc @param names against the next method or constructor signature |
+| `correctness/noInvalidApexDoc` | Duplicate or out-of-order parameters, inappropriate returns, missing subjects and malformed inline tags |
+| `correctness/noUnsupportedSyntax` | Before-undelete triggers and SOSL price-book lists |
+
+## dprint
+
+Place this in `dprint.json` and run `dprint fmt` or `dprint check`.
+
+```json
+{
+  "plugins": ["./plugin.wasm"],
+  "apex": { "indentWidth": 2, "lineWidth": 100 }
+}
+```
+
+## Formatting
+
+The style builds on [prettier-plugin-apex-imo](https://github.com/starch-uk/prettier-plugin-apex-imo). It orders modifiers, normalises common types and annotations, expands multi-entry collections and separates query clauses. For example,
+
+```apex
+@AuraEnabled(Cacheable=true)
+public static List<Account> accounts(Set<Id> ids) {
+  return [
+    SELECT Id, Name
+    FROM Account
+    WHERE Id IN :ids
+    ORDER BY Name
+  ];
+}
+```
+
+ApexDoc comments get consistent leading stars. Valid Apex inside `{@code ...}` uses the same formatter, including nested collection braces. Unparseable examples retain their code. Other documentation tags are preserved. Put `// dprint-ignore`, `// prettier-ignore` or `// biome-ignore format` immediately before a syntax node to preserve its internal layout.
+
+Both hosts use the same [options](schema.json). Plugin values override host globals.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `lineWidth` | 100 | Soft wrapping target for arguments, collections, field lists and conditions |
+| `indentWidth` | 2 | Spaces per level, capped at 24 |
+| `useTabs` | false | Indent with tabs |
+| `newLineKind` | lf | lf, crlf or auto |
+| `formatApexDoc` | true | Format documentation and embedded examples |
+
+## SOQL options
+
+Standalone and embedded queries support aliased subqueries and `SET OPTIONS`. Option lists wrap at the configured line width.
+
+```soql
+SELECT Id, Name
+FROM Sample__dll
+WHERE Name != ''
+SET OPTIONS (dataspace = 'default', honorEmptyStrings = TRUE)
+```
+
+A whole options object can be bound with `SET OPTIONS :opts`. Standalone and embedded queries support Apex expressions such as `SET OPTIONS :builder.build()`. In standalone SOQL, option values also accept named placeholders such as `:flag` for dynamic query templates. Apex string literals containing dynamic queries are preserved verbatim.
+
+## Typed syntax and documentation
+
+The [Rust AST and runnable example](src/ast.rs) use borrowed views over one Tree-sitter tree. Start with `Ast::parse(source, extension)`. Use `declarations()` for Apex types and triggers, `statements()` for scripts and `query()` for standalone SOQL or SOSL. The views expose generic and array types, annotations, loop fields, branches, switch patterns, exceptions, collection entries and DML modes.
+
+For a query, `binds()` returns expressions in source order within that query. Visit `subqueries()` for child scopes or use `all_binds()` to include every nested bind in source order. A clause’s `bind()` returns only a direct argument such as `SET OPTIONS :opts`. Use `predicate()` for filter trees and `returning()` for object-specific SOSL fields and clauses.
+
+A declaration’s `doc()` parses its immediately preceding [ApexDoc](src/apexdoc.rs). The description uses leading prose or falls back to `@description`. Display text resolves link labels and removes inline code and literal delimiters. The full first line of `@group` is the group name. The original markup, repeated tags, unknown tags and absolute UTF-8 ranges remain available. Use `tags_of()`, `parameter()` and `inline_in()` to inspect documentation. An inline code tag’s `code()` parses the snippet on demand with positions relative to the snippet. See the [AST tests](tests/ast.rs) for examples.
+
+Use `.apex` for anonymous statements and snippets. A `.cls` file accepts a single type or trigger, and a `.trigger` file accepts a trigger.
+
+## Current limits
+
+Experimental. This is a syntax formatter, not an Apex compiler. It formats entire UTF-8 files up to 4 MiB and limits syntax nesting to 160 levels. A range request leaves the file unchanged. The formatter reparses changed output and rejects unexpected structural or literal changes. The parser accepts syntax used by the Salesforce standard library and Jorje fixtures, including qualified class names and extension flags. Reserved declaration names in some generated stubs are rejected. Member access such as `Database.delete(records)` remains valid. It does not validate object permissions, clause availability or option types for a particular org or API version.
+
+## Parser compatibility
+
+The [Jorje audit](docs/jorje.md) records the original differences and their resolution. The 78 original probes run in the Rust test suite. The [expanded review](docs/jorje-review.md) covers 1,782 additional opt-in cases and the intentional differences. Its optional comparison tool uses Java during development. Neither Java nor Jorje is part of the plugin build or runtime.
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+./scripts/build.sh
+BIOME=/path/to/biome DPRINT=/path/to/dprint ./scripts/smoke.sh
+```
+
+The smoke test uses disposable files to verify both hosts agree on all five extensions and Biome reports lint warnings. The executables default to `biome` and `dprint` on PATH. For native inspection, run `cargo run --example format -- Demo.cls` or `cargo run --example tree -- 'SELECT Id FROM Account' soql`.

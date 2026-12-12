@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Salesforce Apex formatter",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "lineWidth": { "type": "integer", "minimum": 0, "default": 100 },
+    "indentWidth": { "type": "integer", "minimum": 0, "maximum": 24, "default": 2 },
+    "useTabs": { "type": "boolean", "default": false },
+    "newLineKind": { "enum": ["auto", "lf", "crlf"], "default": "lf" },
+    "formatApexDoc": { "type": "boolean", "default": true }
+  }
+}

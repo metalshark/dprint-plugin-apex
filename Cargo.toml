@@ -1,0 +1,27 @@
+[package]
+name = "dprint-plugin-apex"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+biome_plugin_sdk = { git = "https://github.com/metalshark/biome-plugin-sdk", rev = "e1bca398840826b82ad3d37180f1d98c5d57c584" }
+dprint-core = { version = "=0.80.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tree-sitter = "0.27.2"
+tree-sitter-language = "0.1.9"
+
+[build-dependencies]
+cc = "1"
+tree-sitter-generate = "=0.27.2"
+
+[profile.release]
+lto = true
+opt-level = "s"
+strip = "symbols"
+panic = "abort"

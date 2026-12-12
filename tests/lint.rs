@@ -1,0 +1,165 @@
+use biome_plugin_sdk::{
+    AnalysisInput, LintHandler,
+    types::{Analysis, AnalysisCategory, ByteRange, LintRequest},
+};
+use dprint_core::plugins::NullCancellationToken;
+use dprint_plugin_apex::{Apex, Configuration};
+use std::path::Path;
+
+fn lint(src: &str, req: &LintRequest) -> Analysis {
+    Apex.lint(
+        req,
+        AnalysisInput {
+            path: Path::new("test.apex"),
+            text: src,
+            config: &Configuration::default(),
+            token: &NullCancellationToken,
+        },
+    )
+    .unwrap()
+}
+#[test]
+fn loop_scope_and_comments() {
+    let src = "for(Account a:[select Id from Account]){update a;Database.query('SELECT Id FROM User');System.debug(a);} // System.debug('fake');";
+    let result = lint(src, &LintRequest::default());
+    assert!(!result.has_errors);
+    let categories: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|d| d.category.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        categories,
+        [
+            "lint/performance/noDmlInLoop",
+            "lint/performance/noQueryInLoop",
+            "lint/suspicious/noDebug"
+        ]
+    );
+}
+#[test]
+fn doc_param_ranges() {
+    let src = "class A{/** é\n * @param first Good\n * @param second Unknown\n */void run(String first){}}";
+    let result = lint(src, &LintRequest::default());
+    assert_eq!(result.diagnostics.len(), 1);
+    let range = result.diagnostics[0].range.unwrap();
+    assert_eq!(&src[range.start() as usize..range.end() as usize], "second");
+}
+#[test]
+fn cursor_selects_either_edge_of_a_diagnostic() {
+    let src = "// é\nSystem.debug(1);\n";
+    let req = LintRequest::new(1);
+    let full = lint(src, &req);
+    assert_eq!(full.diagnostics.len(), 1);
+    let span = full.diagnostics[0].range.unwrap();
+    for point in [span.start(), span.end()] {
+        let cursor = req
+            .clone()
+            .with_ranges(vec![ByteRange::new(point, point).unwrap()]);
+        assert_eq!(lint(src, &cursor), full);
+        let skipped = cursor.with_skip(vec!["suspicious/noDebug".into()]);
+        assert!(lint(src, &skipped).diagnostics.is_empty());
+    }
+    let adjacent = req.with_ranges(vec![ByteRange::new(0, span.start()).unwrap()]);
+    assert!(lint(src, &adjacent).diagnostics.is_empty());
+}
+
+#[test]
+fn filtering() {
+    let src = "System.debug(1);System.debug(2);";
+    let mut req = LintRequest::new(1);
+    req.only = vec!["suspicious/noDebug".into()];
+    req.ranges = vec![ByteRange::new(20, 21).unwrap()];
+    assert_eq!(lint(src, &req).diagnostics.len(), 1);
+    req.skip = vec!["suspicious".into()];
+    assert!(lint(src, &req).diagnostics.is_empty());
+    req.categories = vec![AnalysisCategory::Lint];
+    req.max_diagnostics = Some(0);
+    let result = lint("class X{", &req);
+    assert!(result.has_errors && result.diagnostics.is_empty());
+}
+
+#[test]
+fn doc_validation_and_semantic_warnings() {
+    for (src, count) in [
+        (
+            "class X{/** @param y second\n * @param x first\n * @param X duplicate\n * @return nothing */ void f(String x, String y){}}",
+            3,
+        ),
+        (
+            "class X{/** {@link } */ X(){} /** Unclosed {@link C */ Integer f(){return 1;}}",
+            2,
+        ),
+        ("class X{/** @param */ X(String p){}}", 1),
+        (
+            "class X{/** {@literal\n * @param fake\n * } */ void f(){}}",
+            0,
+        ),
+    ] {
+        let result = lint(src, &LintRequest::default());
+        assert_eq!(result.diagnostics.len(), count, "{src}");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .all(|d| d.category.as_deref() == Some("lint/correctness/noInvalidApexDoc"))
+        );
+    }
+    for src in [
+        "trigger Bad on Account(before undelete) {}",
+        "Object x=[FIND 'bike' RETURNING Product2(Id) WITH PricebookId IN ('x','y')];",
+    ] {
+        let result = lint(src, &LintRequest::default());
+        assert!(!result.has_errors);
+        assert_eq!(
+            result.diagnostics[0].category.as_deref(),
+            Some("lint/correctness/noUnsupportedSyntax")
+        );
+    }
+}
+
+#[test]
+fn broken_doc_link_does_not_hide_parameter_errors() {
+    let src = "class C {/** é {@link unfinished\n * @param missing name */ void f(){} }";
+    let result = lint(src, &LintRequest::default());
+    let spans: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let r = d.range.unwrap();
+            &src[r.start() as usize..r.end() as usize]
+        })
+        .collect();
+    assert_eq!(spans, ["{@link unfinished", "missing"]);
+}
+
+#[test]
+fn only_repeated_loop_parts_are_reported() {
+    let src = "for(i=0,j=Database.countQuery(q);i<Database.countQuery(q);i++){for(Account a:[SELECT Id FROM Account]){update a;}} Database.query(q);";
+    let result = lint(src, &LintRequest::default());
+    assert!(!result.has_errors);
+    let starts: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|d| d.range.unwrap().start() as usize)
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            src.rfind("Database.countQuery").unwrap(),
+            src.find("[SELECT").unwrap(),
+            src.find("update a").unwrap()
+        ]
+    );
+}
+
+#[test]
+fn reserved_name_diagnostic_targets_only_the_declaration() {
+    let src = "// é\nInteger UpDaTe; account.update();";
+    let result = lint(src, &LintRequest::default());
+    assert!(result.has_errors);
+    assert_eq!(result.diagnostics.len(), 1);
+    let range = result.diagnostics[0].range.unwrap();
+    assert_eq!(&src[range.start() as usize..range.end() as usize], "UpDaTe");
+    assert!(!lint("account.update();", &LintRequest::default()).has_errors);
+}
