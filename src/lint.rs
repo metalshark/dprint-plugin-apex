@@ -154,7 +154,7 @@ impl LintHandler<Configuration> for Apex {
         // Only the outermost repeated range matters. Its nested loops also
         // repeat their initializers, unlike the outer loop's initializer.
         let mut repeated = 0..0;
-        for (n, _) in syntax::nodes(tree.root_node()) {
+        for n in syntax::nodes(tree.root_node()) {
             if diagnostics.len() >= max || unit_error.is_some() {
                 break;
             }

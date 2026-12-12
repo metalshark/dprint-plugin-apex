@@ -24,7 +24,7 @@ pub(crate) fn validated_tree(text: &str, ext: &str) -> Result<Tree, String> {
     let tree = parse(text, ext)?;
     let root = tree.root_node();
     if root.has_error() {
-        let error = nodes(root).find_map(|(node, _)| {
+        let error = nodes(root).find_map(|node| {
             let msg = problem(node)?;
             let pos = node.start_position();
             Some(format!("{msg} at {}:{}", pos.row + 1, pos.column + 1))
@@ -41,7 +41,7 @@ pub(crate) fn unit_error<'a>(
     text: &str,
 ) -> Option<(Node<'a>, &'static str)> {
     let recovering = root.has_error();
-    for (node, depth) in nodes(root) {
+    for (node, depth) in preorder::<true>(root) {
         if depth > 160 {
             return Some((node, "Syntax nesting exceeds 160 levels"));
         }
@@ -238,8 +238,12 @@ pub(crate) fn parse_tree(text: &str) -> Result<Tree, String> {
     parser.parse(text, None).ok_or("Parser stopped".into())
 }
 
-// Preorder, with the same binary-chain depth accounting as the layout pass.
-pub(crate) fn nodes(node: Node<'_>) -> impl Iterator<Item = (Node<'_>, usize)> {
+pub(crate) fn nodes(node: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+    preorder::<false>(node).map(|(node, _)| node)
+}
+
+// Only validation needs the layout pass's binary-chain depth accounting.
+fn preorder<const TRACK_DEPTH: bool>(node: Node<'_>) -> impl Iterator<Item = (Node<'_>, usize)> {
     let mut cursor = node.walk();
     let mut depth = 0;
     let mut ancestors = Vec::new();
@@ -249,19 +253,23 @@ pub(crate) fn nodes(node: Node<'_>) -> impl Iterator<Item = (Node<'_>, usize)> {
             return None;
         }
         let node = cursor.node();
-        let binary = node.kind() == "binary_expression";
+        let binary = TRACK_DEPTH && node.kind() == "binary_expression";
         let level = depth + usize::from(!binary || ancestors.last() != Some(&true));
         if cursor.goto_first_child() {
-            ancestors.push(binary);
-            depth = level;
+            if TRACK_DEPTH {
+                ancestors.push(binary);
+                depth = level;
+            }
         } else {
             while !cursor.goto_next_sibling() {
                 if !cursor.goto_parent() {
                     done = true;
                     break;
                 }
-                let binary = ancestors.pop().unwrap();
-                depth -= usize::from(!binary || ancestors.last() != Some(&true));
+                if TRACK_DEPTH {
+                    let binary = ancestors.pop().unwrap();
+                    depth -= usize::from(!binary || ancestors.last() != Some(&true));
+                }
             }
         }
         Some((node, level))
