@@ -239,6 +239,11 @@ fn ignore_directives_cover_leading_comments_and_one_declaration() {
 #[test]
 fn qualified_types_preserve_custom_names_and_normalize_platform_types() {
     check(
+        "useType(account.CLASS,ns.account.class,obj.className);",
+        "apex",
+        "useType(Account.class, ns.account.class, obj.className);\n",
+    );
+    check(
         "list<myPkg.account> rows;test . Outer . contact value;myPkg.list<string> items;\nsystem.string label='myPkg.account';schema.account record;account other;",
         "apex",
         "List<myPkg.account> rows;\ntest.Outer.contact value;\nmyPkg.list<String> items;\nSystem.String label = 'myPkg.account';\nSchema.Account record;\nAccount other;\n",

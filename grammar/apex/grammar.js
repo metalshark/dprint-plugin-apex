@@ -316,7 +316,9 @@ module.exports = grammar({
 
     parenthesized_expression: ($) => seq("(", $.expression, ")"),
 
-    class_literal: ($) => seq($._unannotated_type, ".", ci("class")),
+    // Prefer a type literal when Name.class also parses as member access.
+    class_literal: ($) =>
+      prec.dynamic(1, seq(field("type", $._unannotated_type), ".", ci("class"))),
 
     object_creation_expression: ($) =>
       prec.right(
