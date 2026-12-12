@@ -230,6 +230,7 @@ impl<'tree> Printer<'_, 'tree> {
         let conditions = matches!(k, "and_expression" | "or_expression")
             && !fits(node, self.text, width.saturating_sub(column));
         let mut col = column;
+        let mut ignore_next = false;
         for (i, &child) in children.iter().enumerate() {
             let kind = child.kind();
             let inner = i > 0 && (fields || conditions || split && i + 1 < children.len());
@@ -287,17 +288,18 @@ impl<'tree> Printer<'_, 'tree> {
                     col += 1;
                 }
             }
-            let ignored = i > 0
-                && children[i - 1].is_extra()
-                && matches!(
-                    self.text[children[i - 1].byte_range()].trim(),
-                    "// prettier-ignore" | "// dprint-ignore" | "// biome-ignore format"
-                );
-            col = if ignored {
+            col = if ignore_next {
+                // Leading comments belong to the ignored node and do not consume the directive.
+                ignore_next = child.is_extra();
                 let part = &self.text[child.byte_range()];
                 self.out.push_str(part);
                 advance(col, part)
             } else {
+                ignore_next = kind == "line_comment"
+                    && matches!(
+                        self.text[child.byte_range()].trim_end(),
+                        "// prettier-ignore" | "// dprint-ignore" | "// biome-ignore format"
+                    );
                 self.print(child, level, col, query, k)
             };
         }
