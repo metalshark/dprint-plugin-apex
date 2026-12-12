@@ -245,10 +245,16 @@ impl<'tree> Printer<'_, 'tree> {
                 let preserve_lines = root || block || list_break;
                 let comment = prev.is_extra() || child.is_extra();
                 let gap = if preserve_lines || comment {
-                    child
-                        .start_position()
-                        .row
-                        .saturating_sub(prev.end_position().row)
+                    // Tree-sitter rows only advance on LF. Count standalone CR
+                    // too, stopping once we know there is a blank line.
+                    let gap = &self.text.as_bytes()[prev.end_byte()..child.start_byte()];
+                    gap.iter()
+                        .enumerate()
+                        .filter(|&(i, &b)| {
+                            b == b'\n' || b == b'\r' && gap.get(i + 1) != Some(&b'\n')
+                        })
+                        .take(2)
+                        .count()
                 } else {
                     0
                 };

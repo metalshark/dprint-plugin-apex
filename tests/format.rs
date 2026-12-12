@@ -263,3 +263,16 @@ fn file_limit_counts_whitespace_and_utf8_bom() {
     source.push('\n');
     assert_eq!(format(&source).unwrap_err(), "File exceeds 4 MiB");
 }
+
+#[test]
+fn comment_placement_across_line_endings() {
+    let expected = "class C {\n  Integer a; // trailing\n\n  // next\n  Integer b;\n  /* own */\n  Integer c;\n}\n";
+    for ending in ["\r", "\n", "\r\n"] {
+        check(&expected.replace('\n', ending), "cls", expected);
+    }
+    check(
+        "Integer a;\r\n\r// next\rInteger b;",
+        "apex",
+        "Integer a;\n\n// next\nInteger b;\n",
+    );
+}
