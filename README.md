@@ -139,4 +139,6 @@ cargo test --locked
 BIOME=/path/to/biome DPRINT=/path/to/dprint ./scripts/smoke.sh
 ```
 
-The smoke test uses disposable files to verify both hosts agree on all five extensions and Biome reports lint warnings. The executables default to `biome` and `dprint` on PATH. For native inspection, run `cargo run --example format -- Demo.cls` or `cargo run --example tree -- 'SELECT Id FROM Account' soql`.
+The smoke test uses disposable files to verify both hosts agree on all five extensions and Biome reports lint warnings. The executables default to `biome` and `dprint` on PATH. For native inspection, run `cargo run --example tree -- 'SELECT Id FROM Account' soql` to print a parse tree.
+
+`cargo run --example format -- Demo.cls` prints formatted source after checking that a second pass leaves it unchanged. With multiple paths, the command checks every file silently on success. It leaves files untouched and exits with a nonzero status if any file cannot be read, fails formatting or changes on the second pass.
