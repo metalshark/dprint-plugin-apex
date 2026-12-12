@@ -330,9 +330,8 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
         decl.kind,
         DeclarationKind::Constructor | DeclarationKind::Method
     );
-    let params: Vec<_> = decl.parameters().filter_map(|p| p.name()).collect();
-    let mut seen = vec![false; params.len()];
-    let mut previous = None;
+    let mut params = None;
+    let mut next = 0;
     let mut returned = false;
     for tag in doc.tags {
         match tag.kind {
@@ -341,9 +340,18 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
                     emit(tag.range, 4, "Expected a parameter name.".into());
                     continue;
                 };
+                let params = params.get_or_insert_with(|| {
+                    decl.parameters()
+                        .filter_map(|p| Some((p.name()?.text(), false)))
+                        .collect::<Vec<_>>()
+                });
+                // In declaration order each tag needs only one comparison.
+                let matches = |(param, _): &(&str, bool)| param.eq_ignore_ascii_case(name);
                 let Some(index) = params
-                    .iter()
-                    .position(|p| p.text().eq_ignore_ascii_case(name))
+                    .get(next)
+                    .is_some_and(matches)
+                    .then_some(next)
+                    .or_else(|| params.iter().position(matches))
                 else {
                     emit(
                         range,
@@ -352,13 +360,13 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
                     );
                     continue;
                 };
-                if seen[index] {
+                if params[index].1 {
                     emit(range, 4, format!("Duplicate documentation for '{name}'."))
-                } else if previous.is_some_and(|p| p > index) {
+                } else if index < next {
                     emit(range, 4, "Document parameters in declaration order.".into())
                 }
-                seen[index] = true;
-                previous = Some(index);
+                params[index].1 = true;
+                next = index + 1;
             }
             BlockKind::Return if callable => {
                 if decl.kind == DeclarationKind::Constructor
