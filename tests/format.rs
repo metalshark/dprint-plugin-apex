@@ -173,3 +173,41 @@ fn trailing_example_comments_do_not_consume_links() {
         "/** Example {@code Integer x = 1; // result } and {@link Account} */\n",
     );
 }
+
+#[test]
+fn annotation_urls_do_not_disable_modifier_ordering() {
+    check(
+        "global @RestResource(urlMapping='/services/*') with sharing class Api{}",
+        "cls",
+        "@RestResource(UrlMapping='/services/*')\nglobal with sharing class Api {}\n",
+    );
+    check(
+        "with /*keep*/ sharing public class Api{}",
+        "cls",
+        "with /*keep*/ sharing public class Api {}\n",
+    );
+}
+
+#[test]
+fn braces_in_prose_do_not_extend_a_line_comment_example() {
+    let raw = "/** {@code Integer x=1; // result} followed by }\n * @return A } character\n */";
+    let doc = dprint_plugin_apex::apexdoc::ApexDoc::parse(raw).unwrap();
+    assert_eq!(doc.inline[0].content, "Integer x=1; // result");
+    assert_eq!(doc.tags[0].description, "A } character");
+    check(
+        raw,
+        "apex",
+        "/**\n * {@code Integer x = 1; // result } followed by }\n * @return A } character\n */\n",
+    );
+}
+
+#[test]
+fn sosl_search_terms_preserve_slashes_and_escaped_braces() {
+    for term in [r"//server/path", r"/*literal*/", r"one \} two", r"end\\"] {
+        check(
+            &format!("find {{{term}}} returning Contact(Id)"),
+            "sosl",
+            &format!("FIND {{{term}}}\nRETURNING Contact(Id)\n"),
+        );
+    }
+}

@@ -584,7 +584,7 @@ fn assignment_variadics_and_nested_binds() {
 
 #[test]
 fn apexdoc_group_and_inline_recovery() {
-    let src = "/** See {@link broken then {@link Account Name}.\n * @group Account Query Helpers\n * Continued notes\n * @example {@code\n *   // } is text\n *   String key='}';\n *   @isTest class Sample {}\n * }\n * @return Done\n */";
+    let src = "/** See {@link broken then {@link Account Name}.\n * @group Account Query Helpers\n * Continued notes\n * @example {@code\n *   // } is text\n *   @isTest class Sample { String key='}'; }\n * }\n * @return Done\n */";
     let doc = ApexDoc::parse(src).unwrap();
     assert!(!doc.inline[0].closed);
     assert_eq!(doc.description, "See {@link broken then Name.");

@@ -1,6 +1,6 @@
 use crate::{Configuration, apexdoc, syntax};
 use dprint_core::configuration::resolve_new_line_kind;
-use tree_sitter::Node;
+use tree_sitter::{Node, TreeCursor};
 
 pub fn format_text(source: &str, ext: &str, config: &Configuration) -> Result<String, String> {
     let bom = source.starts_with('\u{feff}');
@@ -15,6 +15,7 @@ pub fn format_text(source: &str, ext: &str, config: &Configuration) -> Result<St
     let tree = syntax::validated_tree(text, ext)?;
     let root = tree.root_node();
     let mut printer = Printer {
+        cursor: root.walk(),
         out: String::with_capacity(text.len() + 1),
         text,
         config,
@@ -47,34 +48,25 @@ pub fn format_text(source: &str, ext: &str, config: &Configuration) -> Result<St
 }
 
 fn equivalent(a: Node, b: Node, x: &str, y: &str) -> bool {
+    let mut ac = a.walk();
+    let mut bc = b.walk();
     let mut pending = vec![(a, b)];
     while let Some((a, b)) = pending.pop() {
         // The grammar recognises lowercase boolean as a distinct primitive.
-        if a.kind() == "boolean_type" && b.kind() == "type_identifier" {
+        if a.kind_id() != b.kind_id() {
+            if a.kind() != "boolean_type" || b.kind() != "type_identifier" {
+                return false;
+            }
             if !y[b.byte_range()].eq_ignore_ascii_case("boolean") {
                 return false;
             }
             continue;
         }
-        if a.kind() != b.kind() || a.child_count() != b.child_count() {
+        let count = a.child_count();
+        if count != b.child_count() {
             return false;
         }
-        let sorted = a.kind() == "modifiers" && !x[a.byte_range()].contains('/');
-        if sorted {
-            let keys = |n: Node| {
-                let mut values: Vec<_> = n
-                    .children(&mut n.walk())
-                    .filter(|c| c.kind() == "modifier")
-                    .map(|c| c.child(0).map(|m| m.kind_id()))
-                    .collect();
-                values.sort();
-                values
-            };
-            if keys(a) != keys(b) {
-                return false;
-            }
-        }
-        if a.child_count() == 0 {
+        if count == 0 {
             let old = &x[a.byte_range()];
             let new = &y[b.byte_range()];
             if old == new {
@@ -95,8 +87,22 @@ fn equivalent(a: Node, b: Node, x: &str, y: &str) -> bool {
             }
             continue;
         }
-        let mut ac = a.walk();
-        let mut bc = b.walk();
+        let sorted =
+            count > 1 && a.kind() == "modifiers" && a.children(&mut ac).all(|n| movable(n, x));
+        if sorted {
+            let keys = |n: Node| {
+                let mut values: Vec<_> = n
+                    .children(&mut n.walk())
+                    .filter(|c| c.kind() == "modifier")
+                    .map(|c| c.child(0).map(|m| m.kind_id()))
+                    .collect();
+                values.sort();
+                values
+            };
+            if keys(a) != keys(b) {
+                return false;
+            }
+        }
         pending.extend(
             a.children(&mut ac)
                 .filter(|n| !sorted || n.kind() != "modifier")
@@ -109,16 +115,27 @@ fn equivalent(a: Node, b: Node, x: &str, y: &str) -> bool {
     true
 }
 
-struct Printer<'a> {
+// Keep commented modifiers in source order.
+// An annotation argument can contain slashes in an ordinary string.
+fn movable(node: Node, text: &str) -> bool {
+    match node.kind() {
+        "annotation" => true,
+        "modifier" => !text[node.byte_range()].contains('/'),
+        _ => false,
+    }
+}
+
+struct Printer<'a, 'tree> {
+    cursor: TreeCursor<'tree>,
     text: &'a str,
     config: &'a Configuration,
     unit: String,
     out: String,
 }
-impl Printer<'_> {
+impl<'tree> Printer<'_, 'tree> {
     fn print(
         &mut self,
-        node: Node,
+        node: Node<'tree>,
         depth: usize,
         column: usize,
         query: bool,
@@ -142,7 +159,7 @@ impl Printer<'_> {
             return advance(column, &self.out[start..]);
         }
         // Some grammar productions hide significant bytes (java: and version digits).
-        let mut children = layout_children(node);
+        let mut children = layout_children(node, &mut self.cursor);
         let mut end = node.start_byte();
         for c in &children {
             if !self.text[end..c.start_byte()].trim().is_empty() {
@@ -155,11 +172,7 @@ impl Printer<'_> {
             self.out.push_str(raw);
             return advance(column, raw);
         }
-        if k == "modifiers"
-            && !raw.contains('/')
-            && children
-                .iter()
-                .all(|n| matches!(n.kind(), "annotation" | "modifier"))
+        if k == "modifiers" && children.len() > 1 && children.iter().all(|&n| movable(n, self.text))
         {
             children.sort_by_key(|n| {
                 if n.kind() == "annotation" {
@@ -192,8 +205,6 @@ impl Printer<'_> {
                 | "query_option_list"
         );
         let body = matches!(k, "soql_query_body" | "sosl_query_body");
-        let query_group = matches!(k, "query_expression" | "subquery");
-        let comments = children.iter().any(|n| n.kind() == "line_comment");
         let width = self.config.line_width as usize;
         let indent = usize::from(self.config.indent_width.min(24));
         let split = block
@@ -202,16 +213,17 @@ impl Printer<'_> {
                 && children
                     .iter()
                     .filter(|n| n.is_named() && !n.is_extra())
-                    .count()
-                    > 1
+                    .nth(1)
+                    .is_some()
             || k == "annotation_argument_list"
                 && children
                     .iter()
                     .filter(|n| n.kind() == "annotation_key_value")
-                    .count()
-                    > 1
-            || (args || query_group || collection)
-                && (comments || !fits(node, self.text, width.saturating_sub(column)));
+                    .nth(1)
+                    .is_some()
+            || (args || k == "subquery" || collection)
+                && (children.iter().any(|n| n.kind() == "line_comment")
+                    || !fits(node, self.text, width.saturating_sub(column)));
         let fields = matches!(k, "select_clause" | "returning_clause")
             && children.iter().any(|n| n.kind() == ",")
             && !fits(node, self.text, width.saturating_sub(column));
@@ -225,10 +237,18 @@ impl Printer<'_> {
             if i > 0 {
                 let prev = children[i - 1];
                 let p = prev.kind();
-                let gap = child
-                    .start_position()
-                    .row
-                    .saturating_sub(prev.end_position().row);
+                let list_break =
+                    fields && (i == 1 || p == ",") || conditions && matches!(kind, "AND" | "OR");
+                let preserve_lines = root || block || list_break;
+                let comment = prev.is_extra() || child.is_extra();
+                let gap = if preserve_lines || comment {
+                    child
+                        .start_position()
+                        .row
+                        .saturating_sub(prev.end_position().row)
+                } else {
+                    0
+                };
                 let trailing = matches!(kind, "line_comment" | "block_comment")
                     && gap == 0
                     && !matches!(p, "{" | "(")
@@ -236,8 +256,7 @@ impl Printer<'_> {
                 let newline = p == "line_comment"
                     || !trailing
                         && (root
-                            || fields && (i == 1 || p == ",")
-                            || conditions && matches!(kind, "AND" | "OR")
+                            || list_break
                             || body
                                 && !(kind == "using_lookup_bind_clause" && p == "using_clause")
                                 && (parent != "subquery" || column == depth * indent)
@@ -253,17 +272,10 @@ impl Printer<'_> {
                                 && prev
                                     .child(prev.child_count().saturating_sub(1))
                                     .is_some_and(|n| n.kind() == "annotation")
-                            || gap > 0 && (prev.is_extra() || child.is_extra()));
+                            || gap > 0 && comment);
                 if newline {
                     self.out.push('\n');
-                    if gap > 1
-                        && (root
-                            || fields && (i == 1 || p == ",")
-                            || conditions && matches!(kind, "AND" | "OR")
-                            || block)
-                        && p != "{"
-                        && kind != "}"
-                    {
+                    if gap > 1 && preserve_lines && p != "{" && kind != "}" {
                         self.out.push('\n')
                     }
                     for _ in 0..level {
@@ -302,12 +314,12 @@ fn advance(column: usize, part: &str) -> usize {
 
 // A long string concatenation can have thousands of binary nodes. Print
 // their tokens in order, keeping parentheses and the actual CST intact.
-fn layout_children(node: Node) -> Vec<Node> {
+fn layout_children<'tree>(node: Node<'tree>, cursor: &mut TreeCursor<'tree>) -> Vec<Node<'tree>> {
     if node.kind() != "binary_expression" {
-        return node.children(&mut node.walk()).collect();
+        return node.children(cursor).collect();
     }
     let mut children = Vec::new();
-    let mut cursor = node.walk();
+    cursor.reset(node);
     cursor.goto_first_child();
     loop {
         if cursor.node().kind() == "binary_expression" && cursor.goto_first_child() {
