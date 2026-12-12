@@ -462,43 +462,109 @@ fn rank(s: &str) -> usize {
         + 1
 }
 
-fn canonical<'a>(raw: &'a str, words: &'a str) -> &'a str {
+const TYPES: &[&str] = &[
+    "String",
+    "Integer",
+    "Long",
+    "Double",
+    "Decimal",
+    "Boolean",
+    "Date",
+    "Datetime",
+    "Time",
+    "Blob",
+    "Id",
+    "Object",
+    "List",
+    "Map",
+    "Set",
+    "SObject",
+    "Account",
+    "Contact",
+    "Lead",
+    "Opportunity",
+    "Case",
+    "User",
+    "Task",
+    "Event",
+    "Exception",
+    "PageReference",
+    "Database",
+    "System",
+    "Schema",
+    "Test",
+];
+
+const QUERY_OPTIONS: &[&str] = &["dataspace", "honorEmptyStrings", "explicitNamespace"];
+
+const ANNOTATIONS: &[&str] = &[
+    "AuraEnabled",
+    "Continuation",
+    "Deprecated",
+    "Future",
+    "HttpDelete",
+    "HttpGet",
+    "HttpPatch",
+    "HttpPost",
+    "HttpPut",
+    "InvocableMethod",
+    "InvocableVariable",
+    "IsTest",
+    "JsonAccess",
+    "NamespaceAccessible",
+    "ReadOnly",
+    "RemoteAction",
+    "RestResource",
+    "SuppressWarnings",
+    "TestSetup",
+    "TestVisible",
+];
+
+const ANNOTATION_KEYS: &[&str] = &[
+    "SeeAllData",
+    "IsParallel",
+    "Cacheable",
+    "Continuation",
+    "Callout",
+    "UrlMapping",
+    "Label",
+    "Description",
+    "Required",
+    "Category",
+    "IconName",
+];
+
+fn canonical<'a>(raw: &'a str, words: &[&'a str]) -> &'a str {
     words
-        .split_ascii_whitespace()
+        .iter()
+        .copied()
         .find(|word| word.eq_ignore_ascii_case(raw))
         .unwrap_or(raw)
 }
+
 fn leaf(node: Node, raw: &str, query: bool, parent: &str, out: &mut String) {
-    let start = out.len();
-    let value = match node.kind() {
-        "type_identifier" | "boolean_type" => canonical(
-            raw,
-            "String Integer Long Double Decimal Boolean Date Datetime Time Blob Id Object List Map Set SObject Account Contact Lead Opportunity Case User Task Event Exception PageReference Database System Schema Test",
-        ),
-        "identifier" if parent == "query_option" => {
-            canonical(raw, "dataspace honorEmptyStrings explicitNamespace")
-        }
-        "identifier" if parent == "annotation" => canonical(
-            raw,
-            "AuraEnabled Continuation Deprecated Future HttpDelete HttpGet HttpPatch HttpPost HttpPut InvocableMethod InvocableVariable IsTest JsonAccess NamespaceAccessible ReadOnly RemoteAction RestResource SuppressWarnings TestSetup TestVisible",
-        ),
-        "identifier" if parent == "annotation_key_value" => canonical(
-            raw,
-            "SeeAllData IsParallel Cacheable Continuation Callout UrlMapping Label Description Required Category IconName",
-        ),
-        "identifier"
-            if query
+    let kind = node.kind();
+    let value = match kind {
+        "type_identifier" | "boolean_type" => canonical(raw, TYPES),
+        "identifier" if parent == "query_option" => canonical(raw, QUERY_OPTIONS),
+        "identifier" if parent == "annotation" => canonical(raw, ANNOTATIONS),
+        "identifier" if parent == "annotation_key_value" => canonical(raw, ANNOTATION_KEYS),
+        "Package" | "Version" | "Request" | "System.runAs" | "testMethod" => kind,
+        _ if !node.is_named()
+            || query
                 && matches!(
-                    parent,
-                    "with_type" | "function_expression" | "count_expression" | "geo_location_type"
+                    (kind, parent),
+                    ("date_literal", _)
+                        | (
+                            "identifier",
+                            "with_type"
+                                | "function_expression"
+                                | "count_expression"
+                                | "geo_location_type"
+                        )
                 ) =>
         {
-            out.push_str(raw);
-            out[start..].make_ascii_uppercase();
-            return;
-        }
-        "Package" | "Version" | "Request" | "System.runAs" | "testMethod" => node.kind(),
-        _ if !node.is_named() || query && node.kind() == "date_literal" => {
+            let start = out.len();
             out.push_str(raw);
             if query {
                 out[start..].make_ascii_uppercase()
