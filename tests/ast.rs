@@ -610,3 +610,21 @@ fn unclosed_examples_leave_following_block_tags_visible() {
         assert_eq!(doc.tags.last().unwrap().kind, BlockKind::Return);
     }
 }
+
+#[test]
+fn multiline_example_ends_before_documented_braces() {
+    let raw = "/** @example {@code\n *   Integer i=1; // result}\n * @return The } character\n */";
+    let doc = ApexDoc::parse(raw).unwrap();
+    assert_eq!(doc.inline[0].content, "Integer i=1; // result");
+    assert_eq!(doc.tags[1].kind, BlockKind::Return);
+    assert_eq!(doc.tags[1].description, "The } character");
+}
+
+#[test]
+fn annotation_after_a_brace_in_a_comment_stays_inside_code() {
+    let raw = "/** {@code // } is text\n * @IsTest class Sample {}\n * }\n * @see Sample\n */";
+    let doc = ApexDoc::parse(raw).unwrap();
+    assert!(doc.inline[0].content.contains("@IsTest class Sample"));
+    assert_eq!(doc.tags.len(), 1);
+    assert_eq!(doc.tags[0].kind, BlockKind::See);
+}

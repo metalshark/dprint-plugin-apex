@@ -27,6 +27,26 @@ pub enum BlockKind {
     Description,
     Custom,
 }
+
+impl BlockKind {
+    fn from_name(name: &str) -> Self {
+        match name.to_ascii_lowercase().as_str() {
+            "param" => Self::Param,
+            "return" => Self::Return,
+            "throws" | "exception" => Self::Throws,
+            "group" => Self::Group,
+            "see" => Self::See,
+            "example" => Self::Example,
+            "since" => Self::Since,
+            "author" => Self::Author,
+            "version" => Self::Version,
+            "deprecated" => Self::Deprecated,
+            "description" => Self::Description,
+            _ => Self::Custom,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct BlockTag<'a> {
     pub name: &'a str,
@@ -176,20 +196,7 @@ impl<'a> ApexDoc<'a> {
         while let Some((start, name, _)) = starts.next() {
             let end = starts.peek().map_or(body.len(), |p| p.2);
             let raw_tag = body[start..end].trim_end();
-            let kind = match name.to_ascii_lowercase().as_str() {
-                "param" => BlockKind::Param,
-                "return" => BlockKind::Return,
-                "throws" | "exception" => BlockKind::Throws,
-                "group" => BlockKind::Group,
-                "see" => BlockKind::See,
-                "example" => BlockKind::Example,
-                "since" => BlockKind::Since,
-                "author" => BlockKind::Author,
-                "version" => BlockKind::Version,
-                "deprecated" => BlockKind::Deprecated,
-                "description" => BlockKind::Description,
-                _ => BlockKind::Custom,
-            };
+            let kind = BlockKind::from_name(name);
             let rest = &raw_tag[1 + name.len()..];
             let subject = match kind {
                 BlockKind::Group => rest.lines().next().map(str::trim).filter(|s| !s.is_empty()),
@@ -357,16 +364,22 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
         }
         if ch == '\n' && recovery.is_none() {
             let next = content(code[i + 1..].split('\n').next().unwrap_or_default()).trim_start();
-            if next
+            if let Some(name) = next
                 .strip_prefix('@')
-                .is_some_and(|s| !tag_name(s).is_empty())
+                .map(tag_name)
+                .filter(|n| !n.is_empty())
             {
-                let end = code[..i].trim_end().len();
+                // An Apex annotation can follow a comment containing a brace.
+                // Only an unambiguous documentation tag settles that boundary.
                 if let Some(end) = comment_end
-                    && !code[..end].contains('\n')
+                    && !matches!(
+                        BlockKind::from_name(name),
+                        BlockKind::Custom | BlockKind::Deprecated
+                    )
                 {
                     return (end, true);
                 }
+                let end = code[..i].trim_end().len();
                 if !can_close || kind == InlineKind::Link {
                     return (end, false);
                 }
