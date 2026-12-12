@@ -659,3 +659,27 @@ fn constructor_delegation_preserves_statement_order() {
     );
     assert_eq!(second.next().unwrap().syntax.text(), "this.n=n;");
 }
+
+#[test]
+fn predicate_binds_respect_query_and_apex_boundaries() {
+    let src = "SELECT Id FROM Account WHERE Id IN (SELECT OwnerId FROM Contact WHERE Name=:child) AND Name=:/* note */f([SELECT Name FROM User WHERE Id=:uid]) LIMIT :/* cap */n";
+    let ast = Ast::parse(src, "soql").unwrap();
+    let query = ast.query().unwrap();
+    let predicate = query.clauses().find_map(|c| c.predicate()).unwrap();
+    let call = "f([SELECT Name FROM User WHERE Id=:uid])";
+    assert_eq!(
+        predicate.binds().map(Syntax::text).collect::<Vec<_>>(),
+        [call]
+    );
+    assert_eq!(predicate.terms().next().unwrap().binds().count(), 0);
+    assert_eq!(
+        query.binds().map(Syntax::text).collect::<Vec<_>>(),
+        [call, "n"]
+    );
+    assert_eq!(
+        query.all_binds().map(Syntax::text).collect::<Vec<_>>(),
+        ["child", call, "uid", "n"]
+    );
+    assert_eq!(query.subqueries().count(), 1);
+    assert_eq!(query.clauses().last().unwrap().bind().unwrap().text(), "n");
+}

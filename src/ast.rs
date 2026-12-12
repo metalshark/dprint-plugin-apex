@@ -589,10 +589,10 @@ impl<'a> Statement<'a> {
     }
 }
 
-// Traverse a single query scope in source order. Do not descend into an
-// embedded Apex expression or a child query, even for deeply nested filters.
+// Only binds and query bodies can start a new scope. Yield those nodes in
+// source order and skip their contents unless nested binds were requested.
 impl<'a> Syntax<'a> {
-    fn query_nodes(self) -> impl Iterator<Item = Self> {
+    fn query_boundaries(self, nested: bool) -> impl Iterator<Item = Self> {
         let mut cursor = self.node.walk();
         let mut more = cursor.goto_first_child();
         std::iter::from_fn(move || {
@@ -602,7 +602,7 @@ impl<'a> Syntax<'a> {
                     node.kind(),
                     "bound_apex_expression" | "soql_query_body" | "sosl_query_body"
                 );
-                if boundary || !cursor.goto_first_child() {
+                if (boundary && !nested) || !cursor.goto_first_child() {
                     while !cursor.goto_next_sibling() {
                         if !cursor.goto_parent() || cursor.node() == self.node {
                             more = false;
@@ -610,31 +610,40 @@ impl<'a> Syntax<'a> {
                         }
                     }
                 }
-                if node.node.is_named() && !node.node.is_extra() {
+                if boundary {
                     return Some(node);
                 }
             }
             None
         })
     }
-    fn scoped_binds(self) -> impl Iterator<Item = Self> {
-        self.query_nodes()
+    fn bind_value(self) -> Option<Self> {
+        // The colon is anonymous. Comments between it and the expression are named.
+        let first = self.node.named_child(0)?;
+        if first.is_extra() {
+            self.children().next()
+        } else {
+            Some(self.wrap(first))
+        }
+    }
+    fn query_binds(self, nested: bool) -> impl Iterator<Item = Self> {
+        self.query_boundaries(nested)
             .filter(|n| n.kind() == "bound_apex_expression")
-            .filter_map(|n| n.children().next())
+            .filter_map(Self::bind_value)
     }
 }
 impl<'a> Query<'a> {
     pub fn binds(self) -> impl Iterator<Item = Syntax<'a>> {
-        self.syntax.scoped_binds()
+        self.syntax.query_binds(false)
     }
     /// Include binds inside child queries and queries embedded in Apex binds.
     pub fn all_binds(self) -> impl Iterator<Item = Syntax<'a>> {
-        syntax::nodes(self.syntax.node)
-            .filter(|(node, _)| node.kind() == "bound_apex_expression")
-            .filter_map(move |(node, _)| self.syntax.wrap(node).children().next())
+        self.syntax.query_binds(true)
     }
     pub fn subqueries(self) -> impl Iterator<Item = Self> {
-        self.syntax.query_nodes().filter_map(Syntax::query)
+        self.syntax
+            .query_boundaries(false)
+            .filter_map(Syntax::query)
     }
     pub fn clauses(self) -> impl Iterator<Item = Clause<'a>> {
         self.syntax.children().filter_map(Syntax::clause)
@@ -647,6 +656,10 @@ view!(Predicate, PredicateKind, predicate,
     Comparison => "comparison_expression",
 );
 impl<'a> Predicate<'a> {
+    /// Bind expressions in this predicate, excluding child query scopes.
+    pub fn binds(self) -> impl Iterator<Item = Syntax<'a>> {
+        self.syntax.query_binds(false)
+    }
     pub fn terms(self) -> impl Iterator<Item = Self> {
         self.syntax.children().filter_map(Syntax::predicate)
     }
@@ -693,14 +706,11 @@ impl<'a> Clause<'a> {
             })
     }
     pub fn binds(self) -> impl Iterator<Item = Syntax<'a>> {
-        self.syntax.scoped_binds()
+        self.syntax.query_binds(false)
     }
     /// A direct clause argument, e.g. LIMIT :n or SET OPTIONS :opts.
     pub fn bind(self) -> Option<Syntax<'a>> {
-        self.syntax
-            .child("bound_apex_expression")?
-            .children()
-            .next()
+        self.syntax.child("bound_apex_expression")?.bind_value()
     }
     pub fn options(self) -> impl Iterator<Item = (Syntax<'a>, Syntax<'a>)> {
         self.syntax

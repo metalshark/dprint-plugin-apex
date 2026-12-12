@@ -115,7 +115,7 @@ The [Rust AST and runnable example](src/ast.rs) use borrowed views over one Tree
 
 Constructor statements include explicit `this(...)` and `super(...)` calls in source order. Use `constructor_target()` and `constructor_arguments()` to inspect them.
 
-For a query, `binds()` returns expressions in source order within that query. Visit `subqueries()` for child scopes or use `all_binds()` to include every nested bind in source order. A clause’s `bind()` returns only a direct argument such as `SET OPTIONS :opts`. Use `predicate()` for filter trees and `returning()` for object-specific SOSL fields and clauses.
+For a query, clause or predicate, `binds()` returns expressions in source order within the current query scope. Visit `subqueries()` for child scopes or use `all_binds()` to include every nested bind in source order. A clause’s `bind()` returns only a direct argument such as `SET OPTIONS :opts`. Use `predicate()` for filter trees and `returning()` for object-specific SOSL fields and clauses.
 
 A declaration’s `doc()` parses its immediately preceding [ApexDoc](src/apexdoc.rs). The description uses leading prose or falls back to `@description`. Display text resolves link labels and removes inline code and literal delimiters. The full first line of `@group` is the group name. The original markup, repeated tags, unknown tags and absolute UTF-8 ranges remain available. Use `tags_of()`, `parameter()` and `inline_in()` to inspect documentation. An inline code tag’s `code()` parses the snippet on demand with positions relative to the snippet. See the [AST tests](tests/ast.rs) for examples.
 
