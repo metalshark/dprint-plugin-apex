@@ -211,3 +211,27 @@ fn sosl_search_terms_preserve_slashes_and_escaped_braces() {
         );
     }
 }
+
+#[test]
+fn ignore_directives_cover_leading_comments_and_one_declaration() {
+    for directive in [
+        "// dprint-ignore",
+        "// prettier-ignore",
+        "// biome-ignore format",
+    ] {
+        check(
+            &format!(
+                "class C{{\n{directive}\n// rationale\n/**  keep  */\nvoid  f( ){{call( 1 );}}\nvoid  g( ){{}}}}"
+            ),
+            "cls",
+            &format!(
+                "class C {{\n  {directive}\n  // rationale\n  /**  keep  */\n  void  f( ){{call( 1 );}}\n  void g() {{}}\n}}\n"
+            ),
+        );
+    }
+    check(
+        "// dprint-ignore\n/* reason */\nInteger   x=1;\nInteger y=2;",
+        "apex",
+        "// dprint-ignore\n/* reason */\nInteger   x=1;\nInteger y = 2;\n",
+    );
+}

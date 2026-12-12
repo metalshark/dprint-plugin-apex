@@ -84,7 +84,7 @@ public static List<Account> accounts(Set<Id> ids) {
 }
 ```
 
-ApexDoc comments get consistent leading stars. Valid Apex inside `{@code ...}` uses the same formatter, including nested collection braces. Unparseable examples retain their code. Other documentation tags are preserved. Put `// dprint-ignore`, `// prettier-ignore` or `// biome-ignore format` immediately before a syntax node to preserve its internal layout.
+ApexDoc comments get consistent leading stars. Valid Apex inside `{@code ...}` uses the same formatter, including nested collection braces. Unparseable examples retain their code. Other documentation tags are preserved. Put `// dprint-ignore`, `// prettier-ignore` or `// biome-ignore format` before a syntax node to preserve its internal layout. The directive also preserves intervening comments, including ApexDoc, and stops after that node.
 
 Both hosts use the same [options](schema.json). Plugin values override host globals.
 
