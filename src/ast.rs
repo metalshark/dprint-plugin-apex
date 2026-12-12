@@ -76,6 +76,12 @@ impl<'a> Syntax<'a> {
     pub fn children(self) -> impl Iterator<Item = Self> {
         self.named_children(None)
     }
+    fn expression_list(self, field: &str) -> impl Iterator<Item = Expression<'a>> + use<'a> {
+        self.field(field)
+            .into_iter()
+            .flat_map(Syntax::children)
+            .filter_map(Syntax::expression)
+    }
     fn named_children(self, field: Option<&'static str>) -> impl Iterator<Item = Self> {
         let mut cursor = self.node.walk();
         let mut more = cursor.goto_first_child();
@@ -189,6 +195,7 @@ view!(Statement, StatementKind, statement,
     Block => "block" | "constructor_body" | "switch_block",
     Local => "local_variable_declaration",
     Expression => "expression_statement",
+    ConstructorInvocation => "explicit_constructor_invocation",
     If => "if_statement",
     For => "for_statement",
     ForEach => "enhanced_for_statement",
@@ -431,11 +438,7 @@ impl<'a> Expression<'a> {
         Some(self.syntax.field("operator")?.text())
     }
     pub fn arguments(self) -> impl Iterator<Item = Self> {
-        self.syntax
-            .field("arguments")
-            .into_iter()
-            .flat_map(Syntax::children)
-            .filter_map(Syntax::expression)
+        self.syntax.expression_list("arguments")
     }
     pub fn query(self) -> Option<Query<'a>> {
         self.syntax.children().find_map(Syntax::query)
@@ -534,12 +537,15 @@ impl<'a> Statement<'a> {
             _ => self.condition(),
         }
     }
+    /// The explicit `this` or `super` target of a constructor invocation.
+    pub fn constructor_target(self) -> Option<Expression<'a>> {
+        self.syntax.field("constructor")?.expression()
+    }
+    pub fn constructor_arguments(self) -> impl Iterator<Item = Expression<'a>> {
+        self.syntax.expression_list("arguments")
+    }
     pub fn run_as_arguments(self) -> impl Iterator<Item = Expression<'a>> {
-        self.syntax
-            .field("user")
-            .into_iter()
-            .flat_map(Syntax::children)
-            .filter_map(Syntax::expression)
+        self.syntax.expression_list("user")
     }
     pub fn cases(self) -> impl Iterator<Item = SwitchCase<'a>> {
         self.syntax

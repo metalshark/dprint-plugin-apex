@@ -628,3 +628,34 @@ fn annotation_after_a_brace_in_a_comment_stays_inside_code() {
     assert_eq!(doc.tags.len(), 1);
     assert_eq!(doc.tags[0].kind, BlockKind::See);
 }
+
+#[test]
+fn constructor_delegation_preserves_statement_order() {
+    let src = "class Demo extends Base { Demo(){ this(1); } Demo(Integer n){ super(n, /*arg*/ f(n)); this.n=n; } }";
+    let ast = Ast::parse(src, "cls").unwrap();
+    let mut constructors = ast.declarations().next().unwrap().members();
+    let first = constructors.next().unwrap();
+    let mut second = constructors.next().unwrap().statements();
+    let delegate = first.statements().next().unwrap();
+    assert_eq!(delegate.kind, StatementKind::ConstructorInvocation);
+    assert_eq!(delegate.constructor_target().unwrap().syntax.text(), "this");
+    assert_eq!(
+        delegate
+            .constructor_arguments()
+            .next()
+            .unwrap()
+            .syntax
+            .text(),
+        "1"
+    );
+    let parent = second.next().unwrap();
+    assert_eq!(parent.constructor_target().unwrap().syntax.text(), "super");
+    assert_eq!(
+        parent
+            .constructor_arguments()
+            .map(|arg| arg.syntax.text())
+            .collect::<Vec<_>>(),
+        ["n", "f(n)"]
+    );
+    assert_eq!(second.next().unwrap().syntax.text(), "this.n=n;");
+}
