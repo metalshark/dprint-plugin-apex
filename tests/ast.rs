@@ -715,3 +715,24 @@ fn class_initializers_and_property_bodies() {
         ["return z;", "z = value;"]
     );
 }
+
+#[test]
+fn visit_stays_within_the_selected_subtree_in_preorder() {
+    let ast = Ast::parse("f(1, /* skip */ g(2)); h();", "apex").unwrap();
+    let call = ast.statements().next().unwrap().expression().unwrap();
+    let mut visited = Vec::new();
+    call.syntax.visit(|node| visited.push(node.text()));
+    assert_eq!(
+        visited,
+        [
+            "f(1, /* skip */ g(2))",
+            "f",
+            "(1, /* skip */ g(2))",
+            "1",
+            "g(2)",
+            "g",
+            "(2)",
+            "2"
+        ]
+    );
+}

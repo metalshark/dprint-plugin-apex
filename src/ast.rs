@@ -101,7 +101,7 @@ impl<'a> Syntax<'a> {
         self.children().find(|n| n.kind() == kind)
     }
     pub fn visit(self, mut f: impl FnMut(Self)) {
-        for (n, _) in syntax::nodes(self.node) {
+        for n in syntax::nodes(self.node) {
             if n.is_named() && !n.is_extra() {
                 f(self.wrap(n))
             }
