@@ -362,7 +362,7 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
                 return (code[..i].trim_end().len(), false);
             }
         }
-        if ch == '\n' && recovery.is_none() {
+        if ch == '\n' && (recovery.is_none() || comment_end.is_some()) {
             let next = content(code[i + 1..].split('\n').next().unwrap_or_default()).trim_start();
             if let Some(name) = next
                 .strip_prefix('@')
@@ -383,7 +383,7 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
                 if !can_close || kind == InlineKind::Link {
                     return (end, false);
                 }
-                recovery = Some(end);
+                recovery.get_or_insert(end);
             } else if !next.is_empty() {
                 // A later code line means the brace was part of the comment.
                 comment_end = None;
