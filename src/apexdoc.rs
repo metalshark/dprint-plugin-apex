@@ -60,8 +60,12 @@ fn content(line: &str) -> &str {
 }
 
 fn clean(text: &str) -> String {
+    if !text.contains('\n') {
+        return text.trim().to_owned();
+    }
     let mut lines = text.lines();
-    let mut out = lines.next().unwrap_or_default().trim_end().to_owned();
+    let mut out = String::with_capacity(text.len());
+    out.push_str(lines.next().unwrap_or_default().trim_end());
     for line in lines {
         out.push('\n');
         out.push_str(content(line));
@@ -85,6 +89,9 @@ fn tag_name(s: &str) -> &str {
 }
 
 fn inline_tags(body: &str, origin: usize) -> impl Iterator<Item = InlineTag<'_>> {
+    // After the last possible delimiter, recovery can stop at the next
+    // block tag without rescanning the rest of a malformed comment.
+    let last_close = body.rfind('}');
     let mut pos = 0;
     std::iter::from_fn(move || {
         while let Some(delta) = body[pos..].find("{@") {
@@ -102,7 +109,8 @@ fn inline_tags(body: &str, origin: usize) -> impl Iterator<Item = InlineTag<'_>>
                 "hidden" => InlineKind::Hidden,
                 _ => InlineKind::Custom,
             };
-            let (length, closed) = tag_end(&body[pos..], kind);
+            let (length, closed) =
+                tag_end(&body[pos..], kind, last_close.is_some_and(|end| end >= pos));
             let end = pos + length;
             let content = clean(&body[pos..end]);
             pos = end + usize::from(closed);
@@ -324,7 +332,7 @@ impl InlineTag<'_> {
 }
 
 // Match the closing tag without treating braces inside strings or comments as delimiters.
-fn tag_end(code: &str, kind: InlineKind) -> (usize, bool) {
+fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
     let apex = kind == InlineKind::Code;
     let mut depth = 0;
     let mut quoted = false;
@@ -348,22 +356,29 @@ fn tag_end(code: &str, kind: InlineKind) -> (usize, bool) {
             }
         }
         if ch == '\n' && recovery.is_none() {
-            let next = code[i + 1..].split('\n').next().unwrap_or_default();
-            if content(next)
-                .trim_start()
+            let next = content(code[i + 1..].split('\n').next().unwrap_or_default()).trim_start();
+            if next
                 .strip_prefix('@')
                 .is_some_and(|s| !tag_name(s).is_empty())
             {
                 let end = code[..i].trim_end().len();
-                if kind == InlineKind::Link {
+                if let Some(end) = comment_end
+                    && !code[..end].contains('\n')
+                {
+                    return (end, true);
+                }
+                if !can_close || kind == InlineKind::Link {
                     return (end, false);
                 }
                 recovery = Some(end);
+            } else if !next.is_empty() {
+                // A later code line means the brace was part of the comment.
+                comment_end = None;
             }
         }
         if comment {
             if ch == '}' && depth == 0 {
-                comment_end = Some(i)
+                comment_end.get_or_insert(i);
             }
             comment = ch != '\n';
             continue;
@@ -388,7 +403,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
     if raw.len() < 6 || raw.starts_with("/***") {
         return raw.into();
     }
-    let mut rendered = String::with_capacity(raw.len());
+    let mut rendered = String::new();
     let mut pos = 3;
     for tag in inline_tags(&raw[3..raw.len() - 2], 3) {
         if !tag.closed {
@@ -414,23 +429,32 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
             pos = tag.range.end;
         }
     }
-    rendered.push_str(&raw[pos..raw.len() - 2]);
-    let rendered = clean(&rendered);
+    let rendered = if pos == 3 {
+        clean(&raw[3..raw.len() - 2])
+    } else {
+        rendered.push_str(&raw[pos..raw.len() - 2]);
+        clean(&rendered)
+    };
     if rendered.is_empty() {
         return raw.into();
     }
     if !raw.contains('\n') && !rendered.contains('\n') {
         return format!("/** {rendered} */");
     }
-    let mut out = String::from("/**");
+    let mut out = String::with_capacity(raw.len());
+    out.push_str("/**");
     for line in rendered.lines() {
-        out.push_str(&format!("\n{indent} *"));
+        out.push('\n');
+        out.push_str(indent);
+        out.push_str(" *");
         if !line.is_empty() {
             out.push(' ');
             out.push_str(line)
         }
     }
-    out.push_str(&format!("\n{indent} */"));
+    out.push('\n');
+    out.push_str(indent);
+    out.push_str(" */");
     out
 }
 

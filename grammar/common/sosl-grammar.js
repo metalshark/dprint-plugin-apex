@@ -36,7 +36,8 @@ module.exports = {
 
   term_separator_start: () => "{",
   term_separator_end: () => "}",
-  term: () => /(\\\}|[^}])+/,
+  // Slash sequences inside API search terms are text, including // and /*.
+  term: () => token.immediate(prec(1, /(\\[^\r\n]|[^}\\])+/)),
 
   returning_clause: ($) => seq(ci("RETURNING"), commaJoined1($.sobject_return)),
 
