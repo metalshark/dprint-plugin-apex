@@ -235,3 +235,12 @@ fn ignore_directives_cover_leading_comments_and_one_declaration() {
         "// dprint-ignore\n/* reason */\nInteger   x=1;\nInteger y = 2;\n",
     );
 }
+
+#[test]
+fn qualified_types_preserve_custom_names_and_normalize_platform_types() {
+    check(
+        "list<myPkg.account> rows;test . Outer . contact value;myPkg.list<string> items;\nsystem.string label='myPkg.account';schema.account record;account other;",
+        "apex",
+        "List<myPkg.account> rows;\ntest.Outer.contact value;\nmyPkg.list<String> items;\nSystem.String label = 'myPkg.account';\nSchema.Account record;\nAccount other;\n",
+    );
+}

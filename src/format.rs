@@ -229,6 +229,12 @@ impl<'tree> Printer<'_, 'tree> {
             && !fits(node, self.text, width.saturating_sub(column));
         let conditions = matches!(k, "and_expression" | "or_expression")
             && !fits(node, self.text, width.saturating_sub(column));
+        // Only direct System and Schema qualifiers identify platform types.
+        // A custom namespace or nested class may use the same names.
+        let custom_scope = k == "scoped_type_identifier" && {
+            let qualifier = &self.text[children[0].byte_range()];
+            !qualifier.eq_ignore_ascii_case("System") && !qualifier.eq_ignore_ascii_case("Schema")
+        };
         let mut col = column;
         let mut ignore_next = false;
         for (i, &child) in children.iter().enumerate() {
@@ -288,7 +294,7 @@ impl<'tree> Printer<'_, 'tree> {
                     col += 1;
                 }
             }
-            col = if ignore_next {
+            col = if ignore_next || custom_scope && kind == "type_identifier" {
                 // Leading comments belong to the ignored node and do not consume the directive.
                 ignore_next = child.is_extra();
                 let part = &self.text[child.byte_range()];

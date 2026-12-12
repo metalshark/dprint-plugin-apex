@@ -70,7 +70,7 @@ Place this in `dprint.json` and run `dprint fmt` or `dprint check`.
 
 ## Formatting
 
-The style builds on [prettier-plugin-apex-imo](https://github.com/starch-uk/prettier-plugin-apex-imo). It orders modifiers, normalises common types and annotations, expands multi-entry collections and separates query clauses. For example,
+The style builds on [prettier-plugin-apex-imo](https://github.com/starch-uk/prettier-plugin-apex-imo). It orders modifiers, normalises common types and annotations, preserves custom qualified type names, expands multi-entry collections and separates query clauses. For example,
 
 ```apex
 @AuraEnabled(Cacheable=true)
