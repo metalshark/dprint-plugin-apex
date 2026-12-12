@@ -21,7 +21,7 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: ./scripts/build.sh
-      - name: Verify guest imports and exports
+      - name: Verify guest imports, exports and plugin metadata
         run: |
           node <<'JS'
           const assert = require('node:assert/strict');
@@ -33,6 +33,12 @@ jobs:
           for (const key of ['dprint_plugin_version_4', 'biome_plugin_version_1', 'format', 'lint', 'debug_tree']) {
             assert(names.includes(key), key);
           }
+          const guest = new WebAssembly.Instance(wasm, { dprint: { host_has_cancelled: () => 0 } }).exports;
+          const len = guest.get_plugin_info();
+          const info = JSON.parse(Buffer.from(guest.memory.buffer, guest.get_shared_bytes_ptr(), len));
+          assert.equal(info.configKey, 'apex');
+          assert.equal(new URL(info.helpUrl).protocol, 'https:');
+          assert(new URL(info.configSchemaUrl).pathname.endsWith('/schema.json'));
           JS
       - uses: actions/upload-artifact@v4
         with:
