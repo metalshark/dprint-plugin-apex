@@ -410,3 +410,33 @@ fn category_searches_check_the_article_filter_in_its_own_scope() {
         assert_eq!(result.diagnostics.len(), usize::from(warning), "{src}");
     }
 }
+
+#[test]
+fn category_warnings_point_to_the_repeated_or_excess_group() {
+    for base in [
+        "find :term returning Question(Id)",
+        "select Id from Question",
+    ] {
+        for (tail, expected) in [
+            ("", None),
+            (" and /* group */ gEO__c below UK__c", Some("gEO__c")),
+            (
+                " and Topic at FAQ and Team at Sales and Region at West",
+                Some("Region"),
+            ),
+        ] {
+            let src = format!("return [{base} with data category Geo__c at (US,UK,CA,FR){tail}];");
+            let result = lint(&src, &LintRequest::default());
+            assert!(!result.has_errors, "{src}");
+            assert_eq!(
+                result.diagnostics.len(),
+                usize::from(expected.is_some()),
+                "{src}"
+            );
+            if let Some(group) = expected {
+                let span = result.diagnostics[0].range.unwrap();
+                assert_eq!(&src[span.start() as usize..span.end() as usize], group);
+            }
+        }
+    }
+}
