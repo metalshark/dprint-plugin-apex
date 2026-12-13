@@ -903,3 +903,25 @@ fn properties_have_one_uninitialized_declarator() {
         assert!(Ast::parse(&src, "cls").is_err(), "{src}");
     }
 }
+
+#[test]
+fn array_brackets_belong_to_method_types() {
+    for src in [
+        "class C { Integer[][] f(Integer[] a) {return null;} }",
+        "interface I { Integer[][] f(Integer[] a); }",
+    ] {
+        let ast = Ast::parse(src, "cls").unwrap();
+        let method = ast.declarations().next().unwrap().members().next().unwrap();
+        assert_eq!(method.ty().unwrap().type_ref().unwrap().array_rank(), 2);
+        let arg = method.parameters().next().unwrap();
+        assert_eq!(arg.ty().unwrap().type_ref().unwrap().array_rank(), 1);
+    }
+    for src in [
+        "class C { Integer f()[] {return null;} }",
+        "interface I { Integer f()[]; }",
+        "class C { Integer[] f() /* extra */ [] {return null;} }",
+        "class C { Integer f(Integer a[]) {return null;} }",
+    ] {
+        assert!(Ast::parse(src, "cls").is_err(), "{src}");
+    }
+}
