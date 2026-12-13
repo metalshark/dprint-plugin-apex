@@ -197,7 +197,17 @@ module.exports = {
   _source: ($) => choice($.storage_identifier, $.storage_alias),
   storage_identifier: ($) => choice($.identifier, $.dotted_identifier),
   storage_alias: ($) =>
-    seq($.storage_identifier, optional(ci("AS")), field("alias", $.identifier)),
+    seq(
+      $.storage_identifier,
+      optional(ci("AS")),
+      field(
+        "alias",
+        choice(
+          $.identifier,
+          ...["ORDER", "OFFSET", "ALL"].map((word) => alias(ci(word), $.identifier)),
+        ),
+      ),
+    ),
 
   // FIELDS
   fields_expression: ($) => seq(ci("FIELDS"), "(", $.fields_type, ")"),

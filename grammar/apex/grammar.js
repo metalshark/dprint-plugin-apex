@@ -74,6 +74,8 @@ module.exports = grammar({
     [$._unannotated_type, $.java_type, $.scoped_type_identifier],
     [$.generic_type, $.java_type],
     [$.from_clause],
+    // The next token distinguishes source aliases from ORDER BY, OFFSET and ALL ROWS.
+    [$._source, $.storage_alias],
     [$.type_of_clause, $.field_identifier],
   ],
 

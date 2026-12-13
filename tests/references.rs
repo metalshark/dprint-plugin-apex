@@ -735,3 +735,30 @@ fn soql_reserved_aliases_leave_qualified_names_available() {
         ],
     );
 }
+
+#[test]
+fn soql_source_aliases_can_precede_their_namesake_clauses() {
+    for (name, clause, expected) in [
+        (
+            "oRder",
+            "order /*Keep*/ by oRder.Id",
+            "ORDER /*Keep*/ BY oRder.Id",
+        ),
+        ("offSet", "offset :page", "OFFSET :page"),
+        ("aLL", "all rows", "ALL ROWS"),
+    ] {
+        let query = format!("select {name}.Id from Account {name}");
+        let source = format!("FROM Account {name}");
+        stable(
+            "soql",
+            &[
+                (&query, &source),
+                (
+                    &format!("{query} {clause}"),
+                    &format!("{source}\n{expected}"),
+                ),
+            ],
+        );
+        stable("apex", &[(&format!("return [{query} {clause}];"), &source)]);
+    }
+}
