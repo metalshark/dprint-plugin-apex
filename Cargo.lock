@@ -40,7 +40,7 @@ dependencies = [
 [[package]]
 name = "biome_plugin_sdk"
 version = "0.7.3"
-source = "git+https://github.com/metalshark/biome-plugin-sdk?rev=e1bca398840826b82ad3d37180f1d98c5d57c584#e1bca398840826b82ad3d37180f1d98c5d57c584"
+source = "git+https://github.com/metalshark/biome-plugin-sdk?rev=5a29e7626f2c699048716d43e338a76123df5d0e#5a29e7626f2c699048716d43e338a76123df5d0e"
 dependencies = [
  "biome_plugin_types",
  "dprint-core",
@@ -51,7 +51,7 @@ dependencies = [
 [[package]]
 name = "biome_plugin_types"
 version = "0.7.3"
-source = "git+https://github.com/metalshark/biome-plugin-sdk?rev=e1bca398840826b82ad3d37180f1d98c5d57c584#e1bca398840826b82ad3d37180f1d98c5d57c584"
+source = "git+https://github.com/metalshark/biome-plugin-sdk?rev=5a29e7626f2c699048716d43e338a76123df5d0e#5a29e7626f2c699048716d43e338a76123df5d0e"
 dependencies = [
  "serde",
  "serde_json",
