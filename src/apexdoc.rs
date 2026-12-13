@@ -513,8 +513,9 @@ fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mu
         let subject = matches!(last_tag, Some("@param" | "@throws" | "@see" | "@group"));
         last_tag = tag;
         let len = word.chars().count();
-        if col == 0 || tag.is_some() || col + 1 + len > width && !subject && first != Some("@group")
-        {
+        // Moving an Apex annotation to the start of a line creates a block tag.
+        let can_break = !subject && first != Some("@group") && !word.starts_with('@');
+        if col == 0 || tag.is_some() || col + 1 + len > width && can_break {
             out.push_str(margin);
             col = 0;
         }
