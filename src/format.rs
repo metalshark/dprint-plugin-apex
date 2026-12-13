@@ -229,10 +229,11 @@ impl<'tree> Printer<'_, 'tree> {
                     .nth(1)
                     .is_some()
             || (args || k == "subquery" || collection || result)
-                && (children.iter().any(|n| n.kind() == "line_comment")
-                    || !self.fits(node, width.saturating_sub(column + usize::from(comma))));
-        let fields = matches!(k, "select_clause" | "returning_clause" | "order_by_clause")
-            && children.iter().any(|n| n.kind() == ",")
+                && !self.fits(node, width.saturating_sub(column + usize::from(comma)));
+        let fields = matches!(
+            k,
+            "select_clause" | "returning_clause" | "order_by_clause" | "selected_fields"
+        ) && children.iter().any(|n| n.kind() == ",")
             && !self.fits(node, width.saturating_sub(column));
         let conditions = matches!(k, "and_expression" | "or_expression")
             && !self.fits(node, width.saturating_sub(column));
@@ -250,15 +251,21 @@ impl<'tree> Printer<'_, 'tree> {
                 && i > 0
                 && children[i - 1].kind() == "assignment_operator"
                 && self.wrap_initializer(child, col + 1, (depth + 1) * indent);
-            let inner =
-                i > 0 && (wrap_value || fields || conditions || split && i + 1 < children.len());
+            let inner = i > 0
+                && (wrap_value
+                    || fields && k != "selected_fields"
+                    || conditions
+                    || split && i + 1 < children.len());
             let level = depth + usize::from(inner);
             if i > 0 {
                 let prev = children[i - 1];
                 let p = prev.kind();
                 let list_break = fields
-                    && (kind == "order_expression"
-                        || k != "order_by_clause" && (i == 1 || p == ","))
+                    && match k {
+                        "order_by_clause" => kind == "order_expression",
+                        "selected_fields" => p == ",",
+                        _ => i == 1 || p == ",",
+                    }
                     || conditions && matches!(kind, "AND" | "OR");
                 let preserve_lines = root || block || list_break;
                 let comment = prev.is_extra() || child.is_extra();
@@ -371,6 +378,10 @@ impl<'tree> Printer<'_, 'tree> {
             if cursor.goto_first_child() {
                 parents.push(current.kind());
                 continue;
+            }
+            // A line comment forces a break even inside a nested field list.
+            if current.kind() == "line_comment" {
+                return None;
             }
             let len = self.text[current.byte_range()]
                 .chars()

@@ -697,3 +697,33 @@ RETURNING Contact(
     );
     assert_eq!(format_text(&out, "sosl", &cfg).unwrap(), out);
 }
+
+#[test]
+fn sosl_fields_wrap_at_the_object_indent() {
+    check(
+        "find 'Ada' returning Account(Id,Name, // address\nBillingCity order by Name)",
+        "sosl",
+        "FIND 'Ada'\nRETURNING Account(\n  Id,\n  Name, // address\n  BillingCity\n  ORDER BY Name\n)\n",
+    );
+    let cfg = Configuration {
+        line_width: 32,
+        ..Default::default()
+    };
+    let src = "find :q returning Contact(Id,Name,Email,Phone,CreatedDate),Account(Id)";
+    let out = format_text(src, "sosl", &cfg).unwrap();
+    assert_eq!(
+        out,
+        "FIND :q
+RETURNING
+  Contact(
+    Id,
+    Name,
+    Email,
+    Phone,
+    CreatedDate
+  ),
+  Account(Id)
+"
+    );
+    assert_eq!(format_text(&out, "sosl", &cfg).unwrap(), out);
+}
