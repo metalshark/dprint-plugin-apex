@@ -809,3 +809,19 @@ fn apexdoc_subjects_can_start_on_continuation_lines() {
     assert_eq!(doc.tags[4].subject, None);
     assert_eq!(doc.tags[5].description, "Done");
 }
+
+#[test]
+fn multiline_see_targets_keep_source_ranges_and_stop_at_the_next_tag() {
+    let raw = "  /** Résumé\r\n * @see\r\n * Api#run(Map<Id,\r\n * String>, Integer) Details\r\n * @see <a href=\"https://example.org\">More\n * info</a> Notes\n * @see Bad#run(\n * @return Later)\n */";
+    let doc = ApexDoc::parse(raw).unwrap();
+    for (tag, (target, description)) in doc.tags.iter().zip([
+        ("Api#run(Map<Id,\r\n * String>, Integer)", "Details"),
+        ("<a href=\"https://example.org\">More\n * info</a>", "Notes"),
+    ]) {
+        assert_eq!(tag.subject, Some(target));
+        assert_eq!(&raw[tag.subject_range.clone().unwrap()], target);
+        assert_eq!(tag.description, description);
+    }
+    assert_eq!(doc.tags[2].subject, None);
+    assert_eq!(doc.tags[3].description, "Later)");
+}

@@ -318,6 +318,10 @@ fn apexdoc_overload_delimiters_match_for_links_and_see_tags() {
  * {@link C#run(String>}
  * @see C#run(Map<String, Id)>
  * @see C#run(Map<String, Id>, Integer)
+ * @see Api#run(String,
+ * Integer) More
+ * @see "Alternate
+ * title"
  * @see "Alternate title"
  * @see <a href="https://example.org">More</a>
  */ class C {}"#;
