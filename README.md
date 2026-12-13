@@ -113,7 +113,7 @@ A whole options object can be bound with `SET OPTIONS :opts`. Standalone and emb
 
 The [Rust AST and runnable example](src/ast.rs) use borrowed views over one Tree-sitter tree. Start with `Ast::parse(source, extension)`. Use `declarations()` for Apex types and triggers, `statements()` for scripts and `query()` for standalone SOQL or SOSL. The views expose generic and array types, annotations, loop fields, branches, switch patterns, exceptions, collection entries and DML modes.
 
-For arrays, `TypeRef::array_rank()` counts declared dimensions. `Expression::array_dimensions()` yields one optional size per bracket pair in source order. The current grammar can misclassify indexing after array creation. See the [array audit](docs/jorje-gaps.md#2-array-creation-and-indexing-have-different-trees). Use `entries()` for initializer values.
+For arrays, `TypeRef::array_rank()` counts declared dimensions. In `new Integer[2][0]`, `indexed()` returns the allocation and index `0`. On the allocation, `array_dimensions()` yields the size `2`. For literals such as `new Integer[]{1,2}`, it yields `None` for each empty bracket pair. Use `entries()` for initializer values.
 
 Constructor statements include explicit `this(...)` and `super(...)` calls in source order. Use `constructor_target()` and `constructor_arguments()` to inspect them.
 

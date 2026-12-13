@@ -767,14 +767,32 @@ fn class_literals_expose_their_referenced_types() {
 }
 
 #[test]
+fn subscripts_after_array_creation_are_indexes() {
+    let src = "return new Foo<Id>[rows.size()][/* index */ cols + 1][0];";
+    let ast = Ast::parse(src, "apex").unwrap();
+    let expr = ast.statements().next().unwrap().expression().unwrap();
+    let (row, col) = expr.indexed().unwrap();
+    assert_eq!(col.syntax.text(), "0");
+    let (list, index) = row.indexed().unwrap();
+    assert_eq!(index.syntax.text(), "cols + 1");
+    let mut sizes = list.array_dimensions();
+    assert_eq!(sizes.next().flatten().unwrap().syntax.text(), "rows.size()");
+    assert!(sizes.next().is_none());
+
+    for invalid in ["return new Integer[5][];", "return new Integer[5][][];"] {
+        assert!(Ast::parse(invalid, "apex").is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn array_dimensions_and_values_are_distinct() {
-    let src = "Integer[/* [ */][] a = new Integer[rows.size()][/* size */ cols + 1]; Integer[] b = new Integer[]{1,2,3}; Integer[][][] c = new Integer[5][][];";
+    let src = "Integer[] a = new Integer[rows.size()]; Integer[] b = new Integer[]{1,2,3}; Integer[/* [ */][] c = new Integer[][]{1,2};";
     let ast = Ast::parse(src, "apex").unwrap();
     let mut locals = ast.statements().map(|s| s.syntax.declaration().unwrap());
     for (expected, values) in [
-        (vec![Some("rows.size()"), Some("cols + 1")], 0),
+        (vec![Some("rows.size()")], 0),
         (vec![None], 3),
-        (vec![Some("5"), None, None], 0),
+        (vec![None, None], 2),
     ] {
         let local = locals.next().unwrap();
         assert_eq!(

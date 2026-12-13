@@ -36,11 +36,11 @@ All 38 observed post-format failures were variations of this collision, includin
 
 Salesforce's [Using the runAs Method](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-testing-tools-runas.html) describes test blocks. The [System Class reference](https://developer.salesforce.com/docs/platform/apex-ref/references/apex-ref/apex-methods-system-system.html) lists user and version overloads returning Void. The documented test-block control passed. The example above tests lexical preservation, with no claim that returning a Void result compiles. Preserve a separator in ambiguous member access and require an exact name boundary for the special statement. Test both forms through Jorje after formatting.
 
-### 2. Array creation and indexing have different trees
+### 2. Array creation and indexing
 
-Both parsers accept `new Integer[2][3]`. Jorje builds an ArrayExpr around a NewExpr with size 2 and uses 3 as the index. The [grammar](../grammar/apex/grammar.js#L287) consumes both brackets as allocation sizes. Consequently [array_dimensions()](../src/ast.rs#L416) reports two sizes and [indexed()](../src/ast.rs#L409) misses the outer expression. The same problem occurs with calls and arithmetic inside the brackets. A third sized pair adds a second index in Jorje.
+The [Lists guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-collections-lists.html) describes array notation for one-dimensional lists and nested collections for multiple dimensions. The original grammar interpreted every subscript in `new Integer[2][3][4]` as an allocation size. The [grammar](../grammar/apex/grammar.js) now matches Jorje’s tree with one allocation of size 2 followed by indexes 3 and 4. This comparison concerns syntax only. The example would index past the end of the list.
 
-The [Lists guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-collections-lists.html) describes array notation for one-dimensional lists and nesting collections for multiple dimensions. Jorje rejects `new Integer[5][]` and `new Integer[5][][]`, including forms used by the original README and [AST test](../tests/ast.rs). It accepts `new Integer[][]{1,2}` as a list literal with an array element type. Separate sized creation, postfix indexing and empty brackets on types. Keep the literal case covered.
+Both parsers reject empty brackets after a size, including `new Integer[5][]` and `new Integer[5][][]`. Both accept the literal `new Integer[][]{1,2}`. The [AST tests](../tests/ast.rs) cover the distinction. One difference remains in type names. Jorje 68 accepts `new Foo<Id>[2]` but rejects `new List<Integer>[2]` and `new Map<String,Id>[2]`. Rust accepts all three. The guide does not specify that parser distinction.
 
 ### 3. Escapes and numeric boundaries
 
