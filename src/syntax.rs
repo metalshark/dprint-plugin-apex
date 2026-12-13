@@ -326,6 +326,23 @@ fn context_error<'a>(
             if reserved(raw(name), false) {
                 return Some((name, "Reserved Apex declaration name"));
             }
+            if n.kind() == "formal_parameter"
+                && let Some(dots) = field("variadic")
+            {
+                // Jorje reads the qualified type and ellipsis as one token.
+                let ty = field("type")?;
+                if ty.end_byte() != dots.start_byte()
+                    || name.start_byte() == dots.end_byte()
+                    || !raw(ty)
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '$'))
+                {
+                    return Some((
+                        dots,
+                        "Expected a variadic parameter such as String... items",
+                    ));
+                }
+            }
         }
         "field_identifier" | "storage_identifier" | "storage_alias" | "alias_expression"
         | "sobject_return" => {
