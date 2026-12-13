@@ -481,6 +481,28 @@ fn metadata_tag(word: &str) -> Option<&'static str> {
     block_tag(word).filter(|tag| matches!(*tag, "@author" | "@since" | "@version"))
 }
 
+// Track only the delimiter still needed on a later line. Never scan beyond
+// the current line or treat parentheses in a reference label as a signature.
+enum ContinuedSubject {
+    Group,
+    See,
+    Until(&'static str),
+}
+
+fn see_continuation(target: &str) -> Option<ContinuedSubject> {
+    let close = if target.is_empty() {
+        return Some(ContinuedSubject::See);
+    } else if let Some(title) = target.strip_prefix('"') {
+        (!title.contains('"')).then_some("\"")
+    } else if target.starts_with("<a ") {
+        (!target.contains("</a>")).then_some("</a>")
+    } else {
+        let name = target.split_whitespace().next()?;
+        (name.contains('(') && !target.contains(')')).then_some(")")
+    };
+    close.map(ContinuedSubject::Until)
+}
+
 // Wrap prose as we emit it. Treat references, inline markup and indented
 // examples as opaque, so a space inside a signature or literal stays intact.
 fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mut usize) {
@@ -614,7 +636,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
     let mut end = None;
     let mut source = |out: &mut String, text: &str| {
         let mut previous = 0;
-        let mut awaiting_subject = false;
+        let mut continuation = None;
         for (i, line) in lines(text).enumerate() {
             let line = if i == 0 {
                 line.trim_end()
@@ -629,18 +651,29 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
             if end.is_none() && line.is_empty() {
                 continue;
             }
-            // Wrapping the first populated continuation line would truncate
-            // a group name or break an overloaded member signature.
-            if !line.is_empty() {
-                let text = line.trim_start();
-                if awaiting_subject && !text.starts_with('@') {
-                    push_line(out, line);
-                    end = Some(out.len());
-                    previous = 0;
-                    awaiting_subject = false;
-                    continue;
-                }
-                awaiting_subject = matches!(block_tag(text), Some("@group" | "@see"));
+            // A new block tag always ends the previous subject.
+            let trimmed = line.trim_start();
+            if let Some(name) = trimmed.strip_prefix('@') {
+                let tag = tag_name(name);
+                continuation = if tag.eq_ignore_ascii_case("see") {
+                    see_continuation(name[tag.len()..].trim_start())
+                } else if name.eq_ignore_ascii_case("group") {
+                    Some(ContinuedSubject::Group)
+                } else {
+                    None
+                };
+            } else if !trimmed.is_empty()
+                && let Some(subject) = continuation.take()
+            {
+                continuation = match subject {
+                    ContinuedSubject::Group => None,
+                    ContinuedSubject::See => see_continuation(trimmed),
+                    ContinuedSubject::Until(close) => (!line.contains(close)).then_some(subject),
+                };
+                push_line(out, line);
+                end = Some(out.len());
+                previous = 0;
+                continue;
             }
             if let Some(prefix) = line.strip_suffix("{@code")
                 && !single

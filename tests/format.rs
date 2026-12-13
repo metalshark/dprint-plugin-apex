@@ -538,3 +538,28 @@ fn apexdoc_tag_mentions_stay_in_their_description() {
         "/**\n * @return See @param name for details.\n * @author Ada\n * @since 1.0\n * @version 2\n */\n",
     );
 }
+
+#[test]
+fn multiline_see_targets_keep_their_internal_line_breaks() {
+    let cfg = Configuration {
+        line_width: 24,
+        ..Default::default()
+    };
+    let input = r#"/**
+ * @see Api#run(String,
+ * Integer, Boolean, Datetime)
+ * @see
+ * "First line
+ * a second line with several words
+ * last line"
+ * @see <a href="https://example.org">
+ * a link label with several words
+ * </a>
+ * Additional details should still wrap.
+ */
+"#;
+    let expected = input.replace("details should", "details\n * should");
+    for src in [input, &expected] {
+        assert_eq!(format_text(src, "apex", &cfg).unwrap(), expected);
+    }
+}
