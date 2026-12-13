@@ -196,19 +196,26 @@ impl LintHandler<Configuration> for Apex {
                     );
                     continue;
                 }
-                "offset_clause" if enabled[5] => {
+                kind @ ("offset_clause" | "limit_clause") if enabled[5] => {
                     let Some(value) = n.child_by_field_name("value") else {
                         continue;
                     };
-                    if value.kind() == "int"
-                        && !matches!(text[value.byte_range()].parse::<i32>(), Ok(0..=2000))
+                    if value.kind() != "int"
+                        || matches!(text[value.byte_range()].parse::<i32>(), Ok(0..=2000))
                     {
-                        report(
-                            value.byte_range(),
-                            Some(5),
-                            Some("Use an OFFSET between 0 and 2000.".into()),
-                        );
+                        continue;
                     }
+                    let msg = if kind == "offset_clause" {
+                        "Use an OFFSET between 0 and 2000."
+                    } else if n
+                        .parent()
+                        .is_some_and(|p| matches!(p.kind(), "sosl_query_body" | "sobject_return"))
+                    {
+                        "Use a LIMIT between 0 and 2000. The cap applies to the entire SOSL search."
+                    } else {
+                        continue;
+                    };
+                    report(value.byte_range(), Some(5), Some(msg.into()));
                     continue;
                 }
                 kind @ ("with_network_expression"

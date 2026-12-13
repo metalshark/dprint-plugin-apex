@@ -363,10 +363,12 @@ fn sosl_metadata_warns_only_on_unrecognized_plain_values() {
 }
 
 #[test]
-fn query_offset_warnings_cover_only_out_of_range_literals() {
+fn query_paging_warnings_cover_only_out_of_range_literals() {
     for value in ["-1", "-0", "0", "002000", "2001", ":pages[0]"] {
         for query in [
             format!("find :term returning Contact(Id offset /* skip */ {value})"),
+            format!("find :term returning Contact(Id limit {value}),Account(Id) limit 10"),
+            format!("find :term returning Contact(Id limit 10) limit /* cap */ {value}"),
             format!("select Id from Contact limit 3000 offset {value}"),
         ] {
             let src = format!("return [{query}];");
