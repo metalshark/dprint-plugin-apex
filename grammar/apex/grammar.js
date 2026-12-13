@@ -290,10 +290,8 @@ module.exports = grammar({
           ci("new"),
           field("type", $._simple_type),
           choice(
-            seq(
-              field("dimensions", repeat1($.dimensions_expr)),
-              field("dimensions", optional($.dimensions)),
-            ),
+            // A following subscript indexes the newly created list.
+            field("dimensions", $.dimensions_expr),
             seq(
               field("dimensions", $.dimensions),
               field("value", $.array_initializer),
