@@ -854,3 +854,30 @@ fn count_ordering_is_scoped_to_the_same_query() {
         }
     }
 }
+
+#[test]
+fn soql_subtotals_own_the_whole_grouping_list() {
+    for keyword in ["rollup", "cube"] {
+        let query = format!(
+            "select count(Id) from A group by {keyword}(Name,calendar_year(convertTimezone(CreatedDate)),Type) having count(Id)>1"
+        );
+        let expected = format!(
+            "GROUP BY {}(Name, CALENDAR_YEAR(CONVERTTIMEZONE(CreatedDate)), Type)",
+            keyword.to_uppercase()
+        );
+        stable("soql", &[(&query, &expected)]);
+        stable("apex", &[(&format!("return [{query}];"), &expected)]);
+        for body in [
+            format!("Name,{keyword}(Id)"),
+            format!("{keyword}(Id),Name"),
+            format!("{keyword}(A,B,C,D)"),
+            format!("{keyword}(distance(P,:point,'mi'))"),
+        ] {
+            let src = format!("select count(Id) from A group by {body}");
+            assert!(
+                format_text(&src, "soql", &Configuration::default()).is_err(),
+                "{src}"
+            );
+        }
+    }
+}

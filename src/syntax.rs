@@ -252,7 +252,9 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
                 return Some((unit, "Expected 'km' or 'mi' for DISTANCE"));
             }
             match parent.kind() {
-                "group_by_clause" => return Some((n, "DISTANCE is unavailable in GROUP BY")),
+                "group_by_clause" | "subtotal_expression" => {
+                    return Some((n, "DISTANCE is unavailable in GROUP BY"));
+                }
                 "comparison_expression" => {
                     let op = next_operand_or_operator()?;
                     if !matches!(raw(op), "<" | ">") {

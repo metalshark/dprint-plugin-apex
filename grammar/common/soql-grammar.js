@@ -187,7 +187,17 @@ module.exports = {
   group_by_clause: ($) =>
     seq(ci("GROUP BY"), $._group_by_expression, optional($.having_clause)),
   _group_by_expression: ($) =>
-    commaJoined1(choice($.field_identifier, $.function_expression)),
+    choice(commaJoined1($._value_expression), $.subtotal_expression),
+  subtotal_expression: ($) =>
+    seq(
+      field("function_name", choice(ci("ROLLUP"), ci("CUBE"))),
+      "(",
+      $._value_expression,
+      optional(
+        seq(",", $._value_expression, optional(seq(",", $._value_expression))),
+      ),
+      ")",
+    ),
 
   // FOR
   for_clause: ($) => seq(ci("FOR"), $.for_type),
@@ -392,15 +402,6 @@ module.exports = {
         ")",
       ),
       seq($._function_name, "(", $._value_expression, ")"),
-      seq(
-        field(
-          "function_name",
-          alias(choice(ci("ROLLUP"), ci("CUBE")), $.identifier),
-        ),
-        "(",
-        commaJoined1($.field_identifier),
-        ")",
-      ),
     ),
 
   dotted_identifier: ($) => seq(fieldName($), repeat1(seq(".", $.identifier))),
