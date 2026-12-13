@@ -6,6 +6,8 @@ The pinned JAR matched the installed Salesforce Apex extension 68.18.1 byte for 
 
 ## Changes verified after the initial review
 
+* In 96 [method](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-defining-methods.html), constructor, call and collection examples, 18 lines overflowed because a block comment after a comma suppressed wrapping. One constructor omitted the body braces from its width calculation. All 96 now fit at 100 columns, remain stable and parse in Jorje.
+
 * The [trigger event list](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-triggers-syntax.html) now wraps independently of the body. Of 112 headers covering one to seven events, comments and two body shapes, 42 exceeded 100 columns before the change and none afterwards. All outputs were stable and parsed in Jorje. The raw tree groups events under `trigger_event_list` and drops the per-event wrapper. The typed `events()` iterator still yields each event in source order.
 
 * Salesforce [Trigger Syntax](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-triggers-syntax.html) prohibits `static` in a trigger body. Jorje and the plugin parsed 42 static declarations across all seven events and rejected 14 static initializer blocks. The formatter preserves the declarations and `noUnsupportedSyntax` flags the modifier. Calls to static methods on other classes remain valid.

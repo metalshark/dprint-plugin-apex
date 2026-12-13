@@ -747,3 +747,38 @@ fn trigger_events_wrap_with_comments_and_reserve_the_body_brace() {
         assert_eq!(format_text(&out, "trigger", &cfg).unwrap(), out);
     }
 }
+
+#[test]
+fn wrapped_apex_lists_keep_block_comments_with_the_next_item() {
+    check(
+        "run(a, // next\nb, /* size */ c);",
+        "apex",
+        "run(\n  a, // next\n  b,\n  /* size */ c\n);\n",
+    );
+    check(
+        "return new List<Integer>{1, /* two */ 2};",
+        "apex",
+        "return new List<Integer>{\n  1,\n  /* two */ 2\n};\n",
+    );
+}
+
+#[test]
+fn parameter_width_includes_braces_or_semicolon() {
+    for (owner, signature) in [
+        ("class C", "  C(String first, String last) {}"),
+        ("class C", "  void run(String first, String last) {}"),
+        ("interface I", "  void run(String first, String last);"),
+    ] {
+        let src = format!("{owner} {{\n{signature}\n}}\n");
+        for width in [signature.len(), signature.len() - 1] {
+            let cfg = Configuration {
+                line_width: width as u32,
+                ..Default::default()
+            };
+            let out = format_text(&src, "cls", &cfg).unwrap();
+            assert_eq!(out == src, width == signature.len(), "{out}");
+            assert!(out.lines().all(|line| line.len() <= width));
+            assert_eq!(format_text(&out, "cls", &cfg).unwrap(), out);
+        }
+    }
+}
