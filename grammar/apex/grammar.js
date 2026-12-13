@@ -9,6 +9,7 @@ const soslGrammar = require("../common/sosl-grammar.js");
 // At the start of a script FIND may also be an Apex name.
 const apexName = ($) => choice($.identifier, alias(ci("FIND"), $.identifier));
 
+const stringEscape = /\\(?:[nNrRtTbBfFsS"'\\]|[uU][a-fA-F0-9]{4})/;
 const blockComment = seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/");
 const lineComment = seq("//", /[^\r\n]*/);
 // A single token disambiguates shifts from lower-precedence comparisons.
@@ -936,9 +937,16 @@ module.exports = grammar({
     int: () => /\d+/,
     decimal_floating_point_literal: () => /(?:\d+\.\d+|\.\d+)[dD]?/,
     string_literal: () =>
-      /'(\\(?:[nNrRtTbBfFsS"'\\]|[uU][a-fA-F0-9]{4})|[^\\'\r\n])*'/,
+      token(seq("'", repeat(choice(stringEscape, /[^\\'\r\n]/)), "'")),
 
-    multi_line_string_literal: ($) =>
-      token(seq("'''", repeat(/[^']''?[^']|\\'|[^']/), "'''")),
+    // Allow one or two apostrophes before each non-quote or escape. A quote
+    // immediately before the closing delimiter must itself be escaped.
+    multi_line_string_literal: () =>
+      token(seq(
+        "'''",
+        /\r\n?|\n/,
+        repeat(seq(optional(/''?/), choice(/[^'\\]/, stringEscape, /\\(\r\n?|\n)/))),
+        "'''",
+      )),
   },
 });

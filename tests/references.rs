@@ -1311,3 +1311,31 @@ fn apex_switch_compares_decoded_strings_without_rewriting_escapes() {
         )],
     );
 }
+
+#[test]
+fn apex_multiline_strings_allow_apostrophes_and_validate_escapes() {
+    for body in [
+        "a'b'c",
+        "a''b''c",
+        r"a\'''b",
+        r"end\'",
+        "first\\\nsecond",
+        r"\s\u00E9",
+    ] {
+        let literal = format!("'''\n{body}'''");
+        stable("apex", &[(&format!("String s={literal};"), &literal)]);
+    }
+    for literal in [
+        "'''text'''",
+        "''' \ntext'''",
+        "'''\n\\q'''",
+        "'''\n\\u00ZZ'''",
+        "'''\nend''''",
+    ] {
+        let source = format!("String s={literal};");
+        assert!(
+            format_text(&source, "apex", &Configuration::default()).is_err(),
+            "{source}"
+        );
+    }
+}
