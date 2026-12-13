@@ -203,11 +203,26 @@ fn braces_in_prose_do_not_extend_a_line_comment_example() {
 
 #[test]
 fn sosl_search_terms_preserve_slashes_and_escaped_braces() {
-    for term in [r"//server/path", r"/*literal*/", r"one \} two", r"end\\"] {
+    for term in [
+        r"//server/path",
+        r"/*literal*/",
+        r"one \} two",
+        r"end\\",
+        r#""Ada Lovelace" OR "東京""#,
+        r#""one \" two""#,
+        r#""end\\""#,
+    ] {
         check(
             &format!("find {{{term}}} returning Contact(Id)"),
             "sosl",
             &format!("FIND {{{term}}}\nRETURNING Contact(Id)\n"),
+        );
+    }
+    for term in [r#""John Smith"#, r#"Ada""#, r#""one \""#, r#"end\\""#] {
+        let query = format!("find {{{term}}} returning Contact(Id)");
+        assert!(
+            format_text(&query, "sosl", &Configuration::default()).is_err(),
+            "{query}"
         );
     }
 }
