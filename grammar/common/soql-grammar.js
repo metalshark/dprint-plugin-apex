@@ -1,6 +1,8 @@
 "use strict";
 const { ci, commaJoined1, joined } = require("./common.js");
 
+const periods = ["WEEK", "MONTH", "QUARTER", "YEAR", "FISCAL_QUARTER", "FISCAL_YEAR"];
+
 // Jorje accepts four-digit years 0001 through 9999 in both forms.
 const calendarDate = seq(
   /(?:[1-9]\d{3}|0[1-9]\d{2}|00[1-9]\d|000[1-9])/,
@@ -408,26 +410,11 @@ module.exports = {
       ci("YESTERDAY"),
       ci("TODAY"),
       ci("TOMORROW"),
-      ci("LAST_WEEK"),
-      ci("THIS_WEEK"),
-      ci("NEXT_WEEK"),
-      ci("LAST_MONTH"),
-      ci("THIS_MONTH"),
-      ci("NEXT_MONTH"),
       ci("LAST_90_DAYS"),
       ci("NEXT_90_DAYS"),
-      ci("THIS_QUARTER"),
-      ci("LAST_QUARTER"),
-      ci("NEXT_QUARTER"),
-      ci("THIS_YEAR"),
-      ci("LAST_YEAR"),
-      ci("NEXT_YEAR"),
-      ci("THIS_FISCAL_QUARTER"),
-      ci("LAST_FISCAL_QUARTER"),
-      ci("NEXT_FISCAL_QUARTER"),
-      ci("THIS_FISCAL_YEAR"),
-      ci("LAST_FISCAL_YEAR"),
-      ci("NEXT_FISCAL_YEAR"),
+      ...periods.flatMap((unit) =>
+        ["LAST", "THIS", "NEXT"].map((prefix) => ci(`${prefix}_${unit}`)),
+      ),
     ),
 
   date_literal_with_param: ($) =>
@@ -435,27 +422,11 @@ module.exports = {
       alias(
         token(
           choice(
-            ci("LAST_N_DAYS"),
-            ci("NEXT_N_DAYS"),
-            ci("N_DAYS_AGO"),
-            ci("NEXT_N_WEEKS"),
-            ci("LAST_N_WEEKS"),
-            ci("N_WEEKS_AGO"),
-            ci("NEXT_N_MONTHS"),
-            ci("LAST_N_MONTHS"),
-            ci("N_MONTHS_AGO"),
-            ci("NEXT_N_QUARTERS"),
-            ci("LAST_N_QUARTERS"),
-            ci("N_QUARTERS_AGO"),
-            ci("NEXT_N_YEARS"),
-            ci("LAST_N_YEARS"),
-            ci("N_YEARS_AGO"),
-            ci("NEXT_N_FISCAL_QUARTERS"),
-            ci("LAST_N_FISCAL_QUARTERS"),
-            ci("N_FISCAL_QUARTERS_AGO"),
-            ci("NEXT_N_FISCAL_YEARS"),
-            ci("LAST_N_FISCAL_YEARS"),
-            ci("N_FISCAL_YEARS_AGO"),
+            ...["DAY", ...periods].flatMap((unit) => [
+              ci(`LAST_N_${unit}S`),
+              ci(`NEXT_N_${unit}S`),
+              ci(`N_${unit}S_AGO`),
+            ]),
           ),
         ),
         $.date_literal,
