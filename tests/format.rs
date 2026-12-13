@@ -804,3 +804,22 @@ fn apexdoc_preserves_spacing_inside_group_names() {
         assert_eq!(format_text(&out, "apex", &cfg).unwrap(), out);
     }
 }
+
+#[test]
+fn multiline_strings_force_list_breaks_without_reindenting_the_literal() {
+    check(
+        "run(first,'''\n  hello\n  ''',last);",
+        "apex",
+        "run(\n  first,\n  '''\n  hello\n  ''',\n  last\n);\n",
+    );
+    check(
+        "return [select Id from Account where Name in (:'''\nhello\n''',:other)];",
+        "apex",
+        "return [\n  SELECT Id\n  FROM Account\n  WHERE Name IN (\n    :'''\nhello\n''',\n    :other\n  )\n];\n",
+    );
+    check(
+        "return [find :f('''\nhello\n''',b) returning Account(Id)];",
+        "apex",
+        "return [\n  FIND :f(\n    '''\nhello\n''',\n    b\n  )\n  RETURNING Account(Id)\n];\n",
+    );
+}

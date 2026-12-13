@@ -396,8 +396,8 @@ impl<'tree> Printer<'_, 'tree> {
                 parents.push(current.kind());
                 continue;
             }
-            // A line comment forces a break even inside a nested field list.
-            if current.kind() == "line_comment" {
+            // Neither token can fit on one line, even inside a nested bind.
+            if matches!(current.kind(), "line_comment" | "multi_line_string_literal") {
                 return None;
             }
             let len = self.text[current.byte_range()]

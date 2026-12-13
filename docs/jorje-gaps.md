@@ -61,6 +61,8 @@ Both parsers reject empty brackets after a size, including `new Integer[5][]` an
 
 ### 3. Escapes and numeric boundaries
 
+* The [multiline string rules](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-primitives.html) allow multiline literals in SOQL and SOSL binds. Jorje and the plugin accepted 96 bound examples and rejected all 32 direct literals in standalone and embedded queries. The formatter now stops measuring a flat list at the multiline token, preserving the string's internal indentation and placing subsequent arguments on separate lines.
+
 * [Multiline strings](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-primitives.html) require an immediate newline and allow unescaped apostrophes inside the text. The old grammar rejected closely spaced quotes such as `a'b'c` and admitted invalid escapes. After sharing ordinary string escapes and adding multiline line continuation, disagreements with Jorje fell from 96 to zero in 192 class and anonymous probes. Jorje accepted all 86 formatted outputs. The plugin also allows CR-only newlines, which produced [internal Jorje errors](apexdoc-review.md#formatting-an-embedded-example) in separate probes.
 
 * The [Primitive Data Types guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-primitives.html) lists `\s` for a space. Jorje accepts `String s='a\sb';` in scripts and classes. The original [ordinary string rule](../grammar/apex/grammar.js) rejected it. Both accepted the multiline control. Jorje also accepts uppercase `\S`, which the guide does not establish.
