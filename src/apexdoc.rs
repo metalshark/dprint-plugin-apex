@@ -601,6 +601,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
     let mut end = None;
     let mut source = |out: &mut String, text: &str| {
         let mut previous = 0;
+        let mut awaiting_subject = false;
         for (i, line) in lines(text).enumerate() {
             let line = if i == 0 {
                 line.trim_end()
@@ -614,6 +615,19 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
             };
             if end.is_none() && line.is_empty() {
                 continue;
+            }
+            // Wrapping the first populated continuation line would truncate
+            // a group name or break an overloaded member signature.
+            if !line.is_empty() {
+                let text = line.trim_start();
+                if awaiting_subject && !text.starts_with('@') {
+                    push_line(out, line);
+                    end = Some(out.len());
+                    previous = 0;
+                    awaiting_subject = false;
+                    continue;
+                }
+                awaiting_subject = matches!(block_tag(text), Some("@group" | "@see"));
             }
             if let Some(prefix) = line.strip_suffix("{@code")
                 && !single

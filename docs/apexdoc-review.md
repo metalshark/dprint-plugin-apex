@@ -10,7 +10,7 @@ Across 28 code blocks I extracted 31 complete documentation comments, removed HT
 
 The constructs guide recommends documenting every parameter and non-void return. The current lint rules check supplied tags but do not enforce completeness. Triggers can have standard documentation tags. Apex annotations in examples, such as `@AuraEnabled` or `@IsTest`, belong to the embedded source.
 
-The guide allows block tag content on subsequent lines. Jorje and Rust both recognize a parameter name, exception type, group or reference on the first populated continuation line. Rust keeps byte offsets into the original comment, including after non-ASCII prose and mixed line endings. An empty tag stops at the next block tag.
+The guide allows block tag content on subsequent lines. Jorje and Rust both recognize a parameter name, exception type, group or reference on the first populated continuation line. Rust keeps byte offsets into the original comment, including after non-ASCII prose and mixed line endings. An empty tag stops at the next block tag. The formatter keeps a continued group name or reference on one line, even when an overload signature exceeds the configured width. Later prose still wraps.
 
 ## Formatting an embedded example
 
