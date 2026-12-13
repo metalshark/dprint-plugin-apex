@@ -589,14 +589,16 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
         single = words.next().and_then(metadata_tag).is_none()
             || !words.any(|word| metadata_tag(word).is_some());
     }
-    let mut protected = false;
+    let mut protected = Vec::new();
     let mut examples = Vec::new();
     for tag in inline_tags(body, 0) {
         if !tag.closed {
             return raw.into();
         }
         if tag.kind != InlineKind::Code {
-            protected |= body[tag.range.clone()].contains(['\r', '\n']);
+            if body[tag.range.clone()].contains(['\r', '\n']) {
+                protected.push(tag.range);
+            }
             continue;
         }
         // Keep the original delimiters. Only the bytes between them change.
@@ -607,7 +609,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
             continue;
         }
         let Ok(mut code) = format_text(&tag.content, "apex", &options) else {
-            protected = true;
+            protected.push(tag.range);
             continue;
         };
         code.truncate(code.trim_end().len());
@@ -634,6 +636,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
     // Source slices end at a tag name or the end of the comment. After an
     // example, the first line starts with its closing brace on the current line.
     let mut end = None;
+    let mut protected = protected.into_iter().peekable();
     let mut source = |out: &mut String, text: &str| {
         let mut previous = 0;
         let mut continuation = None;
@@ -650,6 +653,21 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
             };
             if end.is_none() && line.is_empty() {
                 continue;
+            }
+            // The opening line already contains inline markup. Keep subsequent
+            // lines inside the tag out of both wrapping and block tag detection.
+            if protected.peek().is_some() {
+                let offset = line.as_ptr() as usize - body.as_ptr() as usize;
+                while protected.peek().is_some_and(|span| span.end <= offset) {
+                    protected.next();
+                }
+                if protected.peek().is_some_and(|span| span.start < offset) {
+                    push_line(out, line);
+                    end = Some(out.len());
+                    previous = 0;
+                    continuation = None;
+                    continue;
+                }
             }
             // A new block tag always ends the previous subject.
             let trimmed = line.trim_start();
@@ -689,7 +707,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
                 push_line(out, "{@code");
             } else if end.is_some() && i == 0 {
                 out.push_str(line);
-            } else if protected || single && !line.trim_start().starts_with('@') {
+            } else if single && !line.trim_start().starts_with('@') {
                 push_line(out, line);
             } else {
                 prose(out, line, &margin, width, &mut previous);

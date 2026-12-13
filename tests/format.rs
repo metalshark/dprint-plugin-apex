@@ -563,3 +563,34 @@ fn multiline_see_targets_keep_their_internal_line_breaks() {
         assert_eq!(format_text(src, "apex", &cfg).unwrap(), expected);
     }
 }
+
+#[test]
+fn multiline_inline_tags_protect_only_their_own_contents() {
+    let cfg = Configuration {
+        line_width: 28,
+        ..Default::default()
+    };
+    let input = "/**
+ * Résumé for a very long explanation.
+ * {@literal
+ * @Param  not a real tag
+ * keep these words together exactly
+ * }
+ * @Return A second long explanation of the result.
+ * {@code
+ * invalid.. example
+ * }
+ * @Since 1.0
+ */
+";
+    let expected = input
+        .replace("long explanation.", "long\n * explanation.")
+        .replace(
+            "@Return A second long explanation of the result.",
+            "@return A second long\n * explanation of the\n * result.",
+        )
+        .replace("@Since", "@since");
+    for src in [input, &expected] {
+        assert_eq!(format_text(src, "apex", &cfg).unwrap(), expected);
+    }
+}
