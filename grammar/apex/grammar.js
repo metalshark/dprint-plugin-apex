@@ -734,8 +734,13 @@ module.exports = grammar({
       seq(
         optional($.modifiers),
         field("type", $._unannotated_type),
-        $._variable_declarator_list,
-        choice(field("body", $.accessor_list), ";"),
+        choice(
+          seq($._variable_declarator_list, ";"),
+          seq(
+            field("declarator", alias($._variable_declarator_id, $.variable_declarator)),
+            field("body", $.accessor_list),
+          ),
+        ),
       ),
 
     interface_declaration: ($) =>
