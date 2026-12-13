@@ -616,13 +616,13 @@ module.exports = grammar({
         ci("on"),
         field("object", choice($.identifier, $.dotted_identifier)),
         optional(ci("bulk")),
-        "(",
-        field("events", commaJoined1($.trigger_event)),
-        ")",
+        field("events", $.trigger_event_list),
         field("body", $.trigger_body),
       ),
 
-    trigger_event: ($) =>
+    trigger_event_list: ($) => seq("(", commaJoined1($._trigger_event), ")"),
+
+    _trigger_event: ($) =>
       choice(
         $.before_insert,
         $.before_update,

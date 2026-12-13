@@ -208,12 +208,22 @@ impl<'tree> Printer<'_, 'tree> {
                 | "annotation_argument_list"
                 | "comparable_list"
                 | "query_option_list"
+                | "trigger_event_list"
         );
         let body = matches!(k, "soql_query_body" | "sosl_query_body");
         let width = self.config.line_width as usize;
         let indent = usize::from(self.config.indent_width.min(24));
         let result = k == "sobject_return" && children.last().is_some_and(|c| c.kind() == ")");
-        let comma = result && node.next_sibling().is_some_and(|n| n.kind() == ",");
+        let suffix = match k {
+            "trigger_event_list" => match node.next_sibling() {
+                Some(body) if body.kind() == "trigger_body" => {
+                    // Reserve the space and opening brace, plus the closing brace for {}.
+                    2 + usize::from(body.child(0).is_some_and(|b| b.child_count() == 2))
+                }
+                _ => 0,
+            },
+            _ => usize::from(result && node.next_sibling().is_some_and(|n| n.kind() == ",")),
+        };
         let split = block
             || k == "query_expression"
             || collection
@@ -229,7 +239,7 @@ impl<'tree> Printer<'_, 'tree> {
                     .nth(1)
                     .is_some()
             || (args || k == "subquery" || collection || result)
-                && !self.fits(node, width.saturating_sub(column + usize::from(comma)));
+                && !self.fits(node, width.saturating_sub(column + suffix));
         let fields = matches!(
             k,
             "select_clause" | "returning_clause" | "order_by_clause" | "selected_fields"
@@ -284,6 +294,7 @@ impl<'tree> Printer<'_, 'tree> {
                     0
                 };
                 let trailing = matches!(kind, "line_comment" | "block_comment")
+                    && !(split && k == "trigger_event_list" && p == "," && kind == "block_comment")
                     && gap == 0
                     && !matches!(p, "{" | "(")
                     && !self.text[child.byte_range()].starts_with("/**");

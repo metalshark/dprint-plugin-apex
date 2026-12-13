@@ -727,3 +727,23 @@ RETURNING
     );
     assert_eq!(format_text(&out, "sosl", &cfg).unwrap(), out);
 }
+
+#[test]
+fn trigger_events_wrap_with_comments_and_reserve_the_body_brace() {
+    check(
+        "trigger T on Account(before insert, // next\nafter update, /* restore */ after undelete){run();}",
+        "trigger",
+        "trigger T on Account (\n  before insert, // next\n  after update,\n  /* restore */ after undelete\n) {\n  run();\n}\n",
+    );
+    let src = "trigger T on Account (before insert, after update) {}";
+    for width in [src.len(), src.len() - 1] {
+        let cfg = Configuration {
+            line_width: width as u32,
+            ..Default::default()
+        };
+        let out = format_text(src, "trigger", &cfg).unwrap();
+        assert_eq!(out.trim() == src, width == src.len());
+        assert!(out.lines().all(|line| line.len() <= width));
+        assert_eq!(format_text(&out, "trigger", &cfg).unwrap(), out);
+    }
+}
