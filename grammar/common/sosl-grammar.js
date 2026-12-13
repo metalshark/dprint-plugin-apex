@@ -86,24 +86,15 @@ module.exports = {
     seq(ci("DIVISION"), "=", choice($.bound_apex_expression, $.string_literal)),
   with_highlight: ($) => ci("HIGHLIGHT"),
   with_metadata_expression: ($) => seq(ci("METADATA"), "=", $.string_literal),
-  with_network_expression: ($) =>
-    seq(
-      ci("NETWORK"),
-      choice(
-        seq("=", choice(alias($.query_string, $.string_literal), $.null_literal)),
-        seq(ci("IN"), alias($.network_id_list, $.comparable_list)),
-      ),
+  with_network_expression: ($) => seq(ci("NETWORK"), $._id_filter),
+  with_pricebook_expression: ($) => seq(ci("PricebookId"), $._id_filter),
+  _id_filter: ($) =>
+    choice(
+      seq("=", choice(alias($.query_string, $.string_literal), $.null_literal)),
+      seq(ci("IN"), alias($.id_list, $.comparable_list)),
     ),
-  network_id_list: ($) =>
+  id_list: ($) =>
     seq("(", commaJoined1(alias($.query_string, $.string_literal)), ")"),
-  with_pricebook_expression: ($) =>
-    seq(
-      ci("PricebookId"),
-      choice(
-        seq("=", choice($.string_literal, $.null_literal)),
-        seq(ci("IN"), $.comparable_list),
-      ),
-    ),
   with_snippet_expression: ($) =>
     seq(
       ci("SNIPPET"),
