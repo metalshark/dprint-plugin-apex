@@ -1122,3 +1122,21 @@ fn switch_pattern_bindings_follow_apex_declaration_rules() {
         }
     }
 }
+
+#[test]
+fn continued_apexdoc_links_preserve_braces_and_source_offsets() {
+    for (target, label) in [
+        (r#""Close } here""#, "Close } here"),
+        (r#"<a href="/docs">Open { here</a>"#, "Open { here"),
+    ] {
+        let link = format!("{{@link\r\n *\r\n * {target}}}");
+        let raw = format!("/** Résumé {link}.\n * @see Other\n */");
+        let doc = ApexDoc::parse(&raw).unwrap();
+        assert_eq!(&raw[doc.inline[0].range.clone()], link);
+        assert_eq!(doc.inline[0].display_text(), Some(label));
+        assert_eq!(doc.tags[0].subject, Some("Other"));
+        let cfg = Configuration::default();
+        let out = format_text(&raw, "apex", &cfg).unwrap();
+        assert_eq!(format_text(&out, "apex", &cfg).unwrap(), out);
+    }
+}

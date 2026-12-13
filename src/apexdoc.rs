@@ -425,7 +425,16 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
     // A brace inside a quoted title or anchor label is reference text.
     // Track its delimiter in this scan so broken links still stop at later tags.
     let mut link_text = if kind == InlineKind::Link {
-        let target = code.trim_start();
+        // Skip comment margins before a continued title or anchor without
+        // copying the text or changing offsets into the original comment.
+        let horizontal = |c: char| c.is_whitespace() && !matches!(c, '\r' | '\n');
+        let mut target = code.trim_start_matches(horizontal);
+        while target.starts_with(['\r', '\n']) {
+            target = target.trim_start();
+            if let Some(rest) = target.strip_prefix('*') {
+                target = rest.trim_start_matches(horizontal);
+            }
+        }
         reference_delimiter(target).map(|close| (code.len() - target.len(), close))
     } else {
         None

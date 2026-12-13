@@ -14,6 +14,10 @@ The guide allows block tag content on subsequent lines. Jorje and Rust both reco
 
 The guide shows HTML anchors for both `@see` and `{@link}`. It leaves whitespace after `<a` unspecified. Jorje keeps the full anchor when `href` starts on the next line. Rust accepts a line break or tab there too and renders the complete link label. Jorje returns the whole anchor for `{@link}`, including attributes. Rust keeps that source in the target and extracts the label for display. For attributes beyond the guide’s examples, it follows [HTML quoting rules](https://html.spec.whatwg.org/multipage/syntax.html#attributes-2) so a `>` in `title="A > B"` stays in the attribute.
 
+## Continued inline links
+
+The [ApexDoc reference](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-doc-format.html) permits quoted titles and HTML anchors in inline links. It does not specify how to treat a brace inside the label. Jorje 68 ends the link at the first closing brace in `{@link "Using } in Apex"}`, even when the title begins on a continuation line. Rust treats the brace as text until the title or anchor closes. Skipping leading comment margins fixed 36 incorrect display values and source ranges across 96 probes with LF, CRLF and CR.
+
 ## Group name spacing
 
 Jorje 68 keeps internal spaces and tabs in group names. Formatting previously collapsed them on the tag line while preserving them on a continuation line. The formatter now preserves both forms and still uses IMO capitalization for standard prefixes such as `Method`. In 12,240 tag and width combinations, 51 group subjects changed spacing before the fix. All subjects in that set survived formatting unchanged afterwards.
