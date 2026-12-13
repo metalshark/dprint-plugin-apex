@@ -63,6 +63,7 @@ pub struct BlockTag<'a> {
     pub name: &'a str,
     pub kind: BlockKind,
     pub range: Range<usize>,
+    /// Original subject including any intervening comment margins.
     pub subject: Option<&'a str>,
     pub subject_range: Option<Range<usize>>,
     pub description: String,
@@ -234,7 +235,11 @@ impl<'a> ApexDoc<'a> {
                 BlockKind::Param | BlockKind::Throws => {
                     first().and_then(|s| s.split_whitespace().next())
                 }
-                BlockKind::See => first().and_then(reference).map(|(target, _)| target),
+                // A signature, quoted title or anchor can span lines. Keep
+                // the original source slice, bounded by the next block tag.
+                BlockKind::See => first()
+                    .and_then(|line| reference(&raw_tag[offset(line) - start..]))
+                    .map(|(target, _)| target),
                 _ => None,
             };
             let subject_range = subject.map(|s| origin + offset(s)..origin + offset(s) + s.len());
