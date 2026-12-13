@@ -37,7 +37,7 @@ const RULES: [(&str, &str, &str); 6] = [
     (
         "correctness",
         "noUnsupportedSyntax",
-        "Use supported trigger events and price book filters.",
+        "Use supported trigger events and SOSL options.",
     ),
 ];
 
@@ -196,24 +196,30 @@ impl LintHandler<Configuration> for Apex {
                     );
                     continue;
                 }
-                "with_network_expression"
-                    if enabled[5] && Syntax::new(n, text).child("null_literal").is_some() =>
+                kind @ ("with_network_expression"
+                | "with_pricebook_expression"
+                | "with_metadata_expression")
+                    if enabled[5] =>
                 {
-                    report(
-                        n.byte_range(),
-                        Some(5),
-                        Some("Specify a quoted NetworkId. Use an all-zero ID for an internal search.".into()),
-                    );
-                    continue;
-                }
-                "with_pricebook_expression"
-                    if enabled[5] && Syntax::new(n, text).child("string_literal").is_none() =>
-                {
-                    report(
-                        n.byte_range(),
-                        Some(5),
-                        Some("Specify a single quoted PricebookId with '='.".into()),
-                    );
+                    let Some(value) = Syntax::new(n, text).children().next() else {
+                        continue;
+                    };
+                    let msg = match kind {
+                        "with_network_expression" if value.kind() == "null_literal" => {
+                            "Specify a quoted NetworkId. Use an all-zero ID for an internal search."
+                        }
+                        "with_pricebook_expression" if value.kind() != "string_literal" => {
+                            "Specify a single quoted PricebookId with '='."
+                        }
+                        "with_metadata_expression"
+                            if !value.text().eq_ignore_ascii_case("'LABELS'")
+                                && !value.text().contains('\\') =>
+                        {
+                            "Use 'LABELS' to request field labels with WITH METADATA."
+                        }
+                        _ => continue,
+                    };
+                    report(value.range(), Some(5), Some(msg.into()));
                     continue;
                 }
                 _ if enabled[3] || enabled[4] => {
