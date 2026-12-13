@@ -111,6 +111,7 @@ fn doc_validation_and_semantic_warnings() {
     }
     for src in [
         "trigger Bad on Account(before undelete) {}",
+        "Object x=[FIND 'Ada' RETURNING User(Id) WITH NETWORK = null];",
         "Object x=[FIND 'bike' RETURNING Product2(Id) WITH PricebookId IN ('x','y')];",
     ] {
         let result = lint(src, &LintRequest::default());

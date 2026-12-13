@@ -90,10 +90,12 @@ module.exports = {
     seq(
       ci("NETWORK"),
       choice(
-        seq($.value_comparison_operator, $._soql_literal),
-        seq($.set_comparison_operator, $.comparable_list),
+        seq("=", choice(alias($.query_string, $.string_literal), $.null_literal)),
+        seq(ci("IN"), alias($.network_id_list, $.comparable_list)),
       ),
     ),
+  network_id_list: ($) =>
+    seq("(", commaJoined1(alias($.query_string, $.string_literal)), ")"),
   with_pricebook_expression: ($) =>
     seq(
       ci("PricebookId"),
