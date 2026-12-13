@@ -432,15 +432,37 @@ fn context_error<'a>(
             }
         }
         "returning_clause" if n.named_child_count() > 1 => {
-            let second = n
-                .named_children(&mut n.walk())
-                .filter_map(|object| {
-                    object
-                        .child_by_field_name("using_clause")?
-                        .child_by_field_name("list_view")
-                })
-                .nth(1)?;
-            return Some((second, "Only one list view is allowed per SOSL search"));
+            let mut objects = std::collections::HashSet::new();
+            let mut has_view = false;
+            for result in n.named_children(&mut n.walk()).filter(|c| !c.is_extra()) {
+                let object = result.child_by_field_name("object")?;
+                let key = if object.kind() == "dotted_identifier" {
+                    // Preserve namespace boundaries but ignore comments and spacing.
+                    let mut path = String::new();
+                    for part in object
+                        .children(&mut object.walk())
+                        .filter(|c| !c.is_extra())
+                    {
+                        path.push_str(raw(part));
+                    }
+                    path.make_ascii_lowercase();
+                    path
+                } else {
+                    raw(object).to_ascii_lowercase()
+                };
+                if !objects.insert(key) {
+                    return Some((object, "Duplicate object in SOSL RETURNING"));
+                }
+                if let Some(view) = result
+                    .child_by_field_name("using_clause")
+                    .and_then(|c| c.child_by_field_name("list_view"))
+                {
+                    if has_view {
+                        return Some((view, "Only one list view is allowed per SOSL search"));
+                    }
+                    has_view = true;
+                }
+            }
         }
         "with_snippet_expression" => {
             let length = field("length")?;
