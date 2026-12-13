@@ -1140,3 +1140,30 @@ fn continued_apexdoc_links_preserve_braces_and_source_offsets() {
         assert_eq!(format_text(&out, "apex", &cfg).unwrap(), out);
     }
 }
+
+#[test]
+fn apexdoc_examples_keep_multiline_string_contents_inside_code() {
+    for line in [
+        "don't close }",
+        "don't open {",
+        "don't parse {@link Other}",
+        "don't // }",
+    ] {
+        let raw = format!(
+            "/** Example\n * {{@code\n * String s='''\n * {line}\n * @param literal\n * ''';\n * }}\n * @return Done\n */"
+        );
+        let doc = ApexDoc::parse(&raw).unwrap();
+        assert_eq!(doc.inline.len(), 1);
+        assert!(doc.inline[0].closed);
+        assert_eq!(
+            doc.inline[0].content,
+            format!("String s='''\n{line}\n@param literal\n''';")
+        );
+        assert_eq!(doc.tags.len(), 1);
+        assert_eq!(doc.tags[0].kind, BlockKind::Return);
+        let cfg = Configuration::default();
+        let out = format_text(&raw, "apex", &cfg).unwrap();
+        assert!(out.contains(line));
+        assert_eq!(format_text(&out, "apex", &cfg).unwrap(), out);
+    }
+}

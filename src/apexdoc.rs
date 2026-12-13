@@ -440,7 +440,7 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
         None
     };
     let mut depth = 0;
-    let mut quoted = false;
+    let mut delimiter: Option<&str> = None;
     let mut comment = false;
     // A single-line example may end with a // comment immediately before
     // the tag delimiter. Prefer an explicit closing line when present.
@@ -450,6 +450,18 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
     let mut recovery = None;
     let mut chars = code.char_indices().peekable();
     while let Some((i, ch)) = chars.next() {
+        // Multiline Apex strings permit lone apostrophes and literal braces.
+        if let Some(close) = delimiter {
+            if ch == '\\' {
+                chars.next();
+            } else if ch == '\'' && code[i..].starts_with(close) {
+                if close.len() == 3 {
+                    chars.nth(1);
+                }
+                delimiter = None;
+            }
+            continue;
+        }
         // A following inline tag belongs to the prose after a trailing
         // line comment, even if it occurs before the next newline.
         if ch == '{' && depth == 0 && chars.peek().is_some_and(|(_, c)| *c == '@') {
@@ -503,11 +515,11 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
             continue;
         }
         match ch {
-            '\\' if quoted => {
-                chars.next();
+            '\'' if apex && code[i..].starts_with("'''") => {
+                chars.nth(1);
+                delimiter = Some("'''");
             }
-            '\'' if apex => quoted = !quoted,
-            _ if quoted => (),
+            '\'' if apex => delimiter = Some("'"),
             '/' if apex && chars.peek().is_some_and(|(_, c)| *c == '/') => comment = true,
             '{' => depth += 1,
             '}' if depth == 0 => return (i, true),
