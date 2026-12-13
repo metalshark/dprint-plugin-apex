@@ -1006,3 +1006,30 @@ fn soql_field_arithmetic_requires_fields_and_scalar_comparisons() {
         );
     }
 }
+
+#[test]
+fn soql_joins_observe_their_own_where_scope() {
+    stable(
+        "soql",
+        &[
+            (
+                "select Id from Account where Id not in (select AccountId from Contact where Id in :ids) and (Name='x' or Name='y')",
+                "Id NOT IN",
+            ),
+            (
+                "select Id from Account where Id in (select AccountId from Contact where Name=:f([select Id from Contact where Id in (select ContactId from Case)]))",
+                "WHERE Id IN (SELECT ContactId FROM Case)",
+            ),
+        ],
+    );
+    for query in [
+        "select Id from Account where Id in (select AccountId from Contact where Id not in (select ContactId from Case))",
+        "select Id,(select Id from Contacts where Id in (select ContactId from Case)) from Account",
+        "select AccountId from Contact group by AccountId having AccountId in (select Id from Account)",
+        "select Id from Account where (Id in (select AccountId from Contact) and Name != null) or Name = null",
+        "select Id from Account where not (Id not in (select AccountId from Contact))",
+    ] {
+        let error = format_text(query, "soql", &Configuration::default()).unwrap_err();
+        assert!(error.contains("Joins"), "{query}: {error}");
+    }
+}
