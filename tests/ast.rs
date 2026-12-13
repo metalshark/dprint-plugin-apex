@@ -428,7 +428,7 @@ fn query_binds_stay_in_their_own_scope() {
     );
     assert!(filter.bind().is_none());
     let sosl = Ast::parse(
-        "FIND :term RETURNING Account(Id WHERE Name=:key LIMIT :cap)",
+        "FIND :term RETURNING Account(Id WHERE Name=:key LIMIT :cap) WITH DIVISION=:/* name */settings.division",
         "sosl",
     )
     .unwrap();
@@ -438,7 +438,15 @@ fn query_binds_stay_in_their_own_scope() {
             .binds()
             .map(Syntax::text)
             .collect::<Vec<_>>(),
-        ["term", "key", "cap"]
+        ["term", "key", "cap", "settings.division"]
+    );
+    assert!(
+        sosl.query()
+            .unwrap()
+            .clauses()
+            .filter_map(|c| c.bind())
+            .map(Syntax::text)
+            .eq(["term", "settings.division"])
     );
 }
 
@@ -1065,5 +1073,32 @@ fn category_filters_keep_groups_and_lists_separate() {
                     ("Team__c", AboveOrBelow, "All__c")
                 ])
         );
+    }
+}
+
+#[test]
+fn with_bind_skips_list_members_and_literals() {
+    for (ext, query, expected) in [
+        (
+            "soql",
+            "SELECT Id FROM Account WITH Division=:div",
+            Some("div"),
+        ),
+        (
+            "soql",
+            "SELECT Id FROM Account WITH UserId=:users[0]",
+            Some("users[0]"),
+        ),
+        ("sosl", "FIND :term WITH DIVISION='West'", None),
+        ("sosl", "FIND :term WITH Foo IN (:member)", None),
+    ] {
+        let ast = Ast::parse(query, ext).unwrap();
+        let clause = ast
+            .query()
+            .unwrap()
+            .clauses()
+            .find(|c| c.kind == ClauseKind::With)
+            .unwrap();
+        assert_eq!(clause.bind().map(Syntax::text), expected, "{query}");
     }
 }

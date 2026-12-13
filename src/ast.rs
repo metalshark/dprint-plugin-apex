@@ -889,7 +889,27 @@ impl<'a> Clause<'a> {
     }
     /// A direct clause argument, e.g. LIMIT :n or SET OPTIONS :opts.
     pub fn bind(self) -> Option<Syntax<'a>> {
-        self.syntax.child("bound_apex_expression")?.bind_value()
+        let bind = match self.kind {
+            ClauseKind::With => {
+                self.syntax
+                    .child("with_type")?
+                    .children()
+                    .find_map(|part| match part.kind() {
+                        "bound_apex_expression" => Some(part),
+                        "with_division_expression" | "with_user_id_type" => {
+                            part.child("bound_apex_expression")
+                        }
+                        _ => None,
+                    })
+            }
+            ClauseKind::Limit | ClauseKind::Offset => self
+                .syntax
+                .field("value")
+                .filter(|value| value.kind() == "bound_apex_expression"),
+            ClauseKind::Find | ClauseKind::SetOptions => self.syntax.child("bound_apex_expression"),
+            _ => None,
+        };
+        bind?.bind_value()
     }
     pub fn options(self) -> impl Iterator<Item = (Syntax<'a>, Syntax<'a>)> {
         self.syntax
