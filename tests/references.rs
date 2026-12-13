@@ -670,3 +670,38 @@ fn soql_time_zone_boundaries() {
         }
     }
 }
+
+#[test]
+fn soql_relative_dates_require_the_documented_count() {
+    for value in [
+        "TODAY",
+        "NEXT_90_DAYS",
+        "THIS_FISCAL_QUARTER",
+        "LAST_N_WEEKS:0",
+        "N_FISCAL_YEARS_AGO:2",
+    ] {
+        check_query_literal(value, true);
+    }
+    for value in [
+        "TODAY:1",
+        "NEXT_90_DAYS:1",
+        "THIS_DAY",
+        "LAST_N_DAYS",
+        "N_FISCAL_YEARS_AGO",
+        "NEXT_N_MONTHS:-1",
+    ] {
+        check_query_literal(value, false);
+    }
+}
+
+#[test]
+fn soql_preserves_calendar_values_without_normalizing_them() {
+    for value in [
+        "2023-02-29",
+        "2024-02-29",
+        "2023-02-29T00:00:00Z",
+        "2024-04-31",
+    ] {
+        check_query_literal(value, true);
+    }
+}
