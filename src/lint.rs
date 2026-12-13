@@ -37,7 +37,7 @@ const RULES: [(&str, &str, &str); 6] = [
     (
         "correctness",
         "noUnsupportedSyntax",
-        "Use supported trigger events and query options.",
+        "Use supported trigger syntax and query options.",
     ),
 ];
 
@@ -154,6 +154,7 @@ impl LintHandler<Configuration> for Apex {
         // Only the outermost repeated range matters. Its nested loops also
         // repeat their initializers, unlike the outer loop's initializer.
         let mut repeated = 0..0;
+        let mut trigger_end = 0;
         for n in syntax::nodes(tree.root_node()) {
             if diagnostics.len() >= max || unit_error.is_some() {
                 break;
@@ -203,6 +204,21 @@ impl LintHandler<Configuration> for Apex {
                         n.byte_range(),
                         Some(5),
                         Some("Salesforce documents WITH HIGHLIGHT for SOAP and REST. Verify support before using it in Apex.".into()),
+                    );
+                    continue;
+                }
+                "trigger_body" if enabled[5] => {
+                    trigger_end = n.end_byte();
+                    continue;
+                }
+                "static" if enabled[5] && n.start_byte() < trigger_end => {
+                    report(
+                        n.byte_range(),
+                        Some(5),
+                        Some(
+                            "Move static declarations out of the trigger and into an Apex class."
+                                .into(),
+                        ),
                     );
                     continue;
                 }
