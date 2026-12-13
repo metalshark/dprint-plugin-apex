@@ -484,7 +484,7 @@ module.exports = grammar({
       ),
 
     catch_clause: ($) =>
-      seq(ci("catch"), "(", $.formal_parameter, ")", field("body", $.block)),
+      seq(ci("catch"), "(", field("parameter", $.formal_parameter), ")", field("body", $.block)),
 
     finally_clause: ($) => seq(ci("finally"), $.block),
 

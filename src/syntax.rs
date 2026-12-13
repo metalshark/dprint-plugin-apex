@@ -233,6 +233,19 @@ fn switch_value<'a>(node: Node, text: &'a str) -> Option<SwitchValue<'a>> {
     })
 }
 
+// Keep namespace boundaries and ignore comments and spacing around dots.
+fn qualified_name(node: Node, text: &str) -> String {
+    if node.child_count() == 0 {
+        return text[node.byte_range()].to_ascii_lowercase();
+    }
+    let mut path = String::new();
+    for part in nodes(node).filter(|n| !n.is_extra() && n.child_count() == 0) {
+        path.push_str(&text[part.byte_range()]);
+    }
+    path.make_ascii_lowercase();
+    path
+}
+
 fn context_error<'a>(
     n: Node<'a>,
     text: &str,
@@ -339,6 +352,26 @@ fn context_error<'a>(
             };
             if reserved(raw(name), true) {
                 return Some((name, "Reserved query identifier"));
+            }
+        }
+        "try_statement" if n.named_child_count() >= 3 => {
+            let mut cursor = n.walk();
+            let mut types = n
+                .named_children(&mut cursor)
+                .filter_map(|clause| {
+                    clause
+                        .child_by_field_name("parameter")?
+                        .child_by_field_name("type")
+                })
+                .peekable();
+            let first = types.next()?;
+            types.peek()?; // A single catch followed by finally needs no table.
+            let mut seen = std::collections::HashSet::new();
+            seen.insert(qualified_name(first, text));
+            for ty in types {
+                if !seen.insert(qualified_name(ty, text)) {
+                    return Some((ty, "Duplicate Apex catch type"));
+                }
             }
         }
         "switch_block" => {
@@ -526,21 +559,7 @@ fn context_error<'a>(
             let mut has_view = false;
             for result in n.named_children(&mut n.walk()).filter(|c| !c.is_extra()) {
                 let object = result.child_by_field_name("object")?;
-                let key = if object.kind() == "dotted_identifier" {
-                    // Preserve namespace boundaries but ignore comments and spacing.
-                    let mut path = String::new();
-                    for part in object
-                        .children(&mut object.walk())
-                        .filter(|c| !c.is_extra())
-                    {
-                        path.push_str(raw(part));
-                    }
-                    path.make_ascii_lowercase();
-                    path
-                } else {
-                    raw(object).to_ascii_lowercase()
-                };
-                if !objects.insert(key) {
+                if !objects.insert(qualified_name(object, text)) {
                     return Some((object, "Duplicate object in SOSL RETURNING"));
                 }
                 if let Some(view) = result

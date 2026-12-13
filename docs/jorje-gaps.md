@@ -6,6 +6,8 @@ The pinned JAR matched the installed Salesforce Apex extension 68.18.1 byte for 
 
 ## Changes verified after the initial review
 
+* [Exception Statements](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-exception-statements.html) requires unique exception types within one try statement. Jorje accepted 16 duplicate catches with identical or case-varied names. It rejected 16 more at the spaced or commented dot in a qualified type. The plugin rejects all 32 duplicates and preserves all 32 distinct controls. Comparison ignores case and comments while preserving qualification. It cannot resolve aliases or inheritance without type information.
+
 * Salesforce [Exception Statements](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-exception-statements.html) requires at least one `catch` or a `finally` after `try`. Jorje parsed 18 bare try blocks, including outer blocks with a complete nested try statement. The plugin rejects these and keeps all 72 valid combinations of catches and cleanup blocks in the 126-case comparison. Both parsers reject repeated or misplaced `finally` clauses.
 
 * Salesforce limits [methods](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-defining-methods.html) to 32 input parameters. Jorje parsed all 36 instance, static and interface methods with 33 or 40 parameters in a 96-case comparison. The formatter preserves them and `noUnsupportedSyntax` flags the first excess parameter. The [constructor guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-constructors.html) does not state this limit, so the check covers method declarations only.
