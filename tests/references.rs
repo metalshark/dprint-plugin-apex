@@ -577,3 +577,40 @@ fn contextual_enum_constants_and_apex_space_escape() {
         assert!(format_text(source, ext, &Configuration::default()).is_err());
     }
 }
+
+#[test]
+fn apex_integer_bounds_apply_before_unary_negation() {
+    stable(
+        "apex",
+        &[
+            ("return 2147483647;", "2147483647"),
+            ("return -2147483647-1;", "-2147483647 - 1"),
+            (
+                "return -9223372036854775807L-1L;",
+                "-9223372036854775807L - 1L",
+            ),
+            ("return 2147483648l;", "2147483648l"),
+            ("return 9223372036854775807L;", "9223372036854775807L"),
+            ("return 00000000000000000000001;", "00000000000000000000001"),
+            ("return 2147483648.0;", "2147483648.0"),
+        ],
+    );
+    stable(
+        "soql",
+        &[("select Id from A where X=2147483648", "2147483648")],
+    );
+    for (ext, src, message) in [
+        ("apex", "return 2147483648;", "Integer literal"),
+        ("apex", "return -2147483648;", "Integer literal"),
+        ("apex", "return 9223372036854775808L;", "Long literal"),
+        ("apex", "return -9223372036854775808l;", "Long literal"),
+        (
+            "soql",
+            "select Id from A where X=:2147483648",
+            "Integer literal",
+        ),
+    ] {
+        let error = format_text(src, ext, &Configuration::default()).unwrap_err();
+        assert!(error.contains(message), "{src}: {error}");
+    }
+}

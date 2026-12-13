@@ -45,7 +45,8 @@ Both parsers reject empty brackets after a size, including `new Integer[5][]` an
 ### 3. Escapes and numeric boundaries
 
 * The [Primitive Data Types guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-primitives.html) lists `\s` for a space. Jorje accepts `String s='a\sb';` in scripts and classes. The original [ordinary string rule](../grammar/apex/grammar.js) rejected it. Both accepted the multiline control. Jorje also accepts uppercase `\S`, which the guide does not establish.
-* The plugin accepts `2147483648` and `9223372036854775808L` beyond the documented signed bounds. Jorje rejects both. It also rejects the directly written negative minima even though the guide includes those values in the types' ranges. Distinguish literal token validation from the value after unary negation.
+* Rust and Jorje 68 check Apex integer tokens before applying unary minus. Both reject `2147483648` and `9223372036854775808L`, even when preceded by `-`. The guide’s minimum values describe the range of the types. Both parsers accept `-2147483647 - 1` and `-9223372036854775807L - 1L`. A Long suffix allows `2147483648L`, as in the guide.
+* These checks also apply inside Apex binds. In standalone SOQL, Jorje rejects both `X = 2147483648` and `X = :2147483648` and accepts `X = 2147483648.0`. Rust still accepts the unbound whole number. The Apex primitive ranges alone do not establish a limit for SOQL field comparisons.
 * The [SOQL escape table](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-soql-select-quotedstringescapes.html) limits escaped percent and underscore to LIKE. Both parsers also accepted them with equality. Jorje accepted additional escapes such as `\q` that the table excludes. The Apex guide includes `\s` while the SOQL table omits it. Keep the two contexts separate.
 
 ### 4. Identifiers, statements and type positions
