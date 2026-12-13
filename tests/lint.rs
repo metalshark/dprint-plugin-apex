@@ -109,9 +109,13 @@ fn doc_validation_and_semantic_warnings() {
                 .all(|d| d.category.as_deref() == Some("lint/correctness/noInvalidApexDoc"))
         );
     }
+    let valid =
+        "Object x=[FIND 'bike' RETURNING Product2(Id) WITH PricebookId = '01s000000000001'];";
+    assert!(lint(valid, &LintRequest::default()).diagnostics.is_empty());
     for src in [
         "trigger Bad on Account(before undelete) {}",
         "Object x=[FIND 'Ada' RETURNING User(Id) WITH NETWORK = null];",
+        "Object x=[FIND 'bike' RETURNING Product2(Id) WITH PricebookId = null];",
         "Object x=[FIND 'bike' RETURNING Product2(Id) WITH PricebookId IN ('x','y')];",
     ] {
         let result = lint(src, &LintRequest::default());

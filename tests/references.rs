@@ -1171,7 +1171,7 @@ fn sosl_snippet_lengths_preserve_api_fallback_values() {
 }
 
 #[test]
-fn sosl_network_filters_use_quoted_ids() {
+fn sosl_network_and_pricebook_filters_use_quoted_ids() {
     stable(
         "sosl",
         &[(
@@ -1193,10 +1193,12 @@ fn sosl_network_filters_use_quoted_ids() {
         "in ('x',1)",
         "in (:id)",
     ] {
-        let query = format!("find :term with network {filter}");
-        assert!(
-            format_text(&query, "sosl", &Configuration::default()).is_err(),
-            "{query}"
-        );
+        for key in ["network", "PricebookId"] {
+            let query = format!("find :term with {key} {filter}");
+            assert!(
+                format_text(&query, "sosl", &Configuration::default()).is_err(),
+                "{query}"
+            );
+        }
     }
 }

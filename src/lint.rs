@@ -207,12 +207,12 @@ impl LintHandler<Configuration> for Apex {
                     continue;
                 }
                 "with_pricebook_expression"
-                    if enabled[5] && Syntax::new(n, text).child("comparable_list").is_some() =>
+                    if enabled[5] && Syntax::new(n, text).child("string_literal").is_none() =>
                 {
                     report(
                         n.byte_range(),
                         Some(5),
-                        Some("Specify a single PricebookId with '='.".into()),
+                        Some("Specify a single quoted PricebookId with '='.".into()),
                     );
                     continue;
                 }
