@@ -41,13 +41,14 @@ pub(crate) fn unit_error<'a>(
     text: &str,
 ) -> Option<(Node<'a>, &'static str)> {
     let recovering = root.has_error();
+    let mut joins = Vec::new();
     for (node, depth) in preorder::<true>(root) {
         if depth > 160 {
             return Some((node, "Syntax nesting exceeds 160 levels"));
         }
         if !recovering
             && node.is_named()
-            && let Some(error) = context_error(node, text)
+            && let Some(error) = context_error(node, text, &mut joins)
         {
             return Some(error);
         }
@@ -146,7 +147,11 @@ fn direct_join_operand(left: Node, query: Node, text: &str) -> bool {
         .any(|alias| name.eq_ignore_ascii_case(&text[alias.byte_range()]))
 }
 
-fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)> {
+fn context_error<'a>(
+    n: Node<'a>,
+    text: &str,
+    joins: &mut Vec<usize>,
+) -> Option<(Node<'a>, &'static str)> {
     let raw = |node: Node| &text[node.byte_range()];
     let field = |key| n.child_by_field_name(key);
     let next_operand_or_operator = || {
@@ -319,6 +324,16 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
                 if query.parent().is_some_and(|p| p.kind() == "subquery") {
                     return Some((parent, "Joins are unavailable inside subquery filters"));
                 }
+                // Preorder visits joins in source order. Keep outer counts live
+                // while traversing independent queries inside Apex binds.
+                while joins.last().is_some_and(|&end| end <= n.start_byte()) {
+                    joins.pop();
+                }
+                let end = scope.end_byte();
+                if joins.ends_with(&[end, end]) {
+                    return Some((parent, "At most two joins are allowed per WHERE clause"));
+                }
+                joins.push(end);
                 let left = parent.child(0)?;
                 if !direct_join_operand(left, query, text) {
                     return Some((left, "Expected a direct field on the left of a join"));
