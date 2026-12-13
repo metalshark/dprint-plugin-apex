@@ -1437,3 +1437,28 @@ fn apex_constructors_keep_type_arguments_on_the_type() {
         ],
     );
 }
+
+#[test]
+fn variadic_ellipsis_belongs_to_the_type_name() {
+    for param in [
+        "String ... items",
+        "String /* gap */... items",
+        "String...items",
+        "String[]... items",
+        "List<String>... items",
+        "Api . Item... items",
+    ] {
+        let src = format!("class C {{ void run({param}) {{}} }}");
+        assert!(
+            format_text(&src, "cls", &Configuration::default()).is_err(),
+            "{src}"
+        );
+    }
+    stable(
+        "cls",
+        &[(
+            "class C{void run(Api.Item... /* note */ items){}}",
+            "run(Api.Item... /* note */ items)",
+        )],
+    );
+}
