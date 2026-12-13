@@ -1367,3 +1367,24 @@ fn apex_try_requires_its_own_catch_or_finally() {
         ],
     );
 }
+
+#[test]
+fn apex_catch_types_are_unique_per_try_statement() {
+    for (first, repeated) in [
+        ("DmlException", "DMLEXCEPTION"),
+        ("Ns.Api.BadException", "ns /* owner */ . Api.BadException"),
+    ] {
+        let src = format!(
+            "try {{}} catch ({first} a) {{}} catch (OtherException b) {{}} catch /* c */ ({repeated} c) {{}}"
+        );
+        let error = format_text(&src, "apex", &Configuration::default()).unwrap_err();
+        assert!(error.contains("Duplicate Apex catch type"), "{error}");
+    }
+    stable(
+        "apex",
+        &[(
+            "try {try {} catch (Api.BadException a) {}} catch (Api.BadException b) {} catch (Other.BadException c) {} finally {}",
+            "catch (Api.BadException b) {} catch (Other.BadException c) {}",
+        )],
+    );
+}

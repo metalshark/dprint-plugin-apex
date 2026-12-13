@@ -600,7 +600,7 @@ impl<'a> Statement<'a> {
             .filter(|n| n.kind() == "catch_clause")
             .filter_map(|n| {
                 Some((
-                    n.child("formal_parameter")?.declaration()?,
+                    n.field("parameter")?.declaration()?,
                     n.field("body")?.statement()?,
                 ))
             })
