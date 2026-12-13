@@ -465,9 +465,9 @@ module.exports = grammar({
         ";",
       ),
 
-    break_statement: ($) => seq(ci("break"), optional($.identifier), ";"),
+    break_statement: ($) => seq(ci("break"), ";"),
 
-    continue_statement: ($) => seq(ci("continue"), optional($.identifier), ";"),
+    continue_statement: ($) => seq(ci("continue"), ";"),
 
     return_statement: ($) => seq(ci("return"), optional($.expression), ";"),
 

@@ -1388,3 +1388,26 @@ fn apex_catch_types_are_unique_per_try_statement() {
         )],
     );
 }
+
+#[test]
+fn apex_loop_control_accepts_comments_but_no_labels() {
+    for keyword in ["break", "continue"] {
+        let src = format!(
+            "while (ok) {{ for (Account a : accounts) {{ {keyword} /* target */ outer; }} }}"
+        );
+        assert!(
+            format_text(&src, "apex", &Configuration::default()).is_err(),
+            "{src}"
+        );
+    }
+    stable(
+        "apex",
+        &[
+            ("while(ok){continue /* next */ ;}", "continue /* next */;"),
+            (
+                "for(Account a:[SELECT Id FROM Account]){break // exit\n;}",
+                "break // exit\n  ;",
+            ),
+        ],
+    );
+}
