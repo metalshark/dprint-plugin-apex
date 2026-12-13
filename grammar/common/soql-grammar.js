@@ -8,8 +8,10 @@ const calendarDate = seq(
 );
 
 // Jorje accepts three to five fractional digits when present.
-const zonedTime =
-  /(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3,5})?(?:Z|[+-][01]\d:?[0-5]\d)/;
+const clockTime = /(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3,5})?/;
+const timeZone = /[Zz]|[+-](?:(?:0\d|1[0-7]):?[0-5]\d|18:?00)/;
+// Jorje permits larger compact offsets only on time-only values.
+const compactTimeZone = /[+-](?:1[89]|2[0-3])[0-5]\d/;
 
 // Tree-sitter expands N consecutive optional clauses into 2^N productions.
 // Split them into small, nonempty hidden groups to keep the same flat tree.
@@ -487,8 +489,8 @@ module.exports = {
     /'(\\(?:[nNrRtTbBfF"'_%\\]|[uU][a-fA-F0-9]{4})|[^\\'\r\n])*'/,
   decimal: ($) => /[+-]?(?:\d+(\.\d+)?|\.\d+)/,
   date: () => token(calendarDate),
-  time: () => zonedTime,
-  date_time: () => token(seq(calendarDate, "T", zonedTime)),
+  time: () => token(seq(clockTime, choice(timeZone, compactTimeZone))),
+  date_time: () => token(seq(calendarDate, /[Tt]/, clockTime, timeZone)),
   currency_literal: ($) => /[A-Za-z]{3}\d+(\.\d+)?/,
   identifier: ($) => /[A-Za-z][A-Za-z\d_]*/,
 };
