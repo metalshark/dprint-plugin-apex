@@ -14,6 +14,10 @@ The guide allows block tag content on subsequent lines. Jorje and Rust both reco
 
 The guide shows HTML anchors for both `@see` and `{@link}`. It leaves whitespace after `<a` unspecified. Jorje keeps the full anchor when `href` starts on the next line. Rust accepts a line break or tab there too and renders the complete link label. Jorje returns the whole anchor for `{@link}`, including attributes. Rust keeps that source in the target and extracts the label for display. For attributes beyond the guide’s examples, it follows [HTML quoting rules](https://html.spec.whatwg.org/multipage/syntax.html#attributes-2) so a `>` in `title="A > B"` stays in the attribute.
 
+## Group name spacing
+
+Jorje 68 keeps internal spaces and tabs in group names. Formatting previously collapsed them on the tag line while preserving them on a continuation line. The formatter now preserves both forms and still uses IMO capitalization for standard prefixes such as `Method`. In 12,240 tag and width combinations, 51 group subjects changed spacing before the fix. All subjects in that set survived formatting unchanged afterwards.
+
 ## Checking parameter order
 
 Jorje 68 preserves both entries for repeated `@param a` and for `@param a` followed by `@param A`. The linter matches names case-insensitively and reports the second occurrence. It now walks parameters directly until a mismatch requires a lookup table. In a local debug build, counting Rust allocator requests for a 32-parameter method with ordered tags showed four fewer allocations and 1,440 fewer bytes requested per lint call. Reversed tags required the same allocation count as before. This measures allocation traffic, not execution time or peak memory.

@@ -782,3 +782,25 @@ fn parameter_width_includes_braces_or_semicolon() {
         }
     }
 }
+
+#[test]
+fn apexdoc_preserves_spacing_inside_group_names() {
+    check(
+        "/** @Group method  Billing\tAPI */",
+        "apex",
+        "/** @group Method  Billing\tAPI */\n",
+    );
+    for gap in [" ", "\n * "] {
+        let src =
+            format!("/**\n * @group{gap}Résumé  Services\tAPI\n * @param key Lookup key\n */");
+        let cfg = Configuration {
+            line_width: 20,
+            ..Default::default()
+        };
+        let out = format_text(&src, "apex", &cfg).unwrap();
+        let doc = dprint_plugin_apex::apexdoc::ApexDoc::parse(&out).unwrap();
+        assert_eq!(doc.tags[0].subject, Some("Résumé  Services\tAPI"));
+        assert_eq!(doc.tags[1].subject, Some("key"));
+        assert_eq!(format_text(&out, "apex", &cfg).unwrap(), out);
+    }
+}

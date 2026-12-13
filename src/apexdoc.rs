@@ -566,6 +566,19 @@ fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mu
     let column = std::mem::take(previous);
     let mut words = line.split_whitespace().peekable();
     let first = words.peek().and_then(|word| block_tag(word));
+    // The entire first populated line is the group name. Canonicalize the
+    // standard prefix without collapsing whitespace inside custom names.
+    if first == Some("@group") {
+        out.push_str(margin);
+        out.push_str(" @group");
+        let group = line.trim_start()["@group".len()..].trim_start();
+        if let Some(name) = group.split_whitespace().next() {
+            out.push(' ');
+            out.push_str(group_name(name));
+            out.push_str(&group[name.len()..]);
+        }
+        return;
+    }
     if line.is_empty()
         || line.contains("{@")
         || line.contains(['<', '`', '"'])
@@ -598,16 +611,12 @@ fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mu
         } else {
             None
         };
-        let word = if last_tag == Some("@group") {
-            group_name(word)
-        } else {
-            tag.unwrap_or(word)
-        };
-        let subject = matches!(last_tag, Some("@param" | "@throws" | "@see" | "@group"));
+        let word = tag.unwrap_or(word);
+        let subject = matches!(last_tag, Some("@param" | "@throws" | "@see"));
         last_tag = tag;
         let len = word.chars().count();
         // Moving an Apex annotation to the start of a line creates a block tag.
-        let can_break = !subject && first != Some("@group") && !word.starts_with('@');
+        let can_break = !subject && !word.starts_with('@');
         if col == 0 || tag.is_some() || col + 1 + len > width && can_break {
             out.push_str(margin);
             col = 0;
@@ -616,7 +625,7 @@ fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mu
         out.push_str(word);
         col += len + usize::from(col > 0);
     }
-    if first != Some("@group") && !line.ends_with(['.', '!', '?', ':']) && col > width / 2 {
+    if !line.ends_with(['.', '!', '?', ':']) && col > width / 2 {
         *previous = col;
     }
 }
