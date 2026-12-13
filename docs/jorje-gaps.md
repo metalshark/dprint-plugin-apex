@@ -57,7 +57,8 @@ Both parsers reject empty brackets after a size, including `new Integer[5][]` an
 
 * [Reserved Keywords](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-reserved-words.html) allows `with` as an identifier. Jorje accepts `enum E { with }` and the plugin rejects it. Conversely the plugin accepts `enum E { break }`, `return abstract;` and `return new class();`. The original [validator](../src/syntax.rs) missed those positions. The updated one checks enum constants. Keep qualified member names independent.
 * Jorje also accepts `return package;`, `return delete.class;` and `return super();`. The first two use documented reserved words. These acceptances alone do not justify broadening the grammar. Jorje represents `Package.Version.1.2.3` as a dotted variable, so its acceptance does not prove a new package-version literal form.
-* Jorje rejects labeled break and continue, `Integer x,y {get;set;}`, `Integer f()[] {}`, anonymous construction bodies and a comment between the parameter type and ellipsis in the tested variadic form. The plugin accepts them. These are parser differences pending language-level validation.
+* [Apex Properties](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-classes-properties.html) describes a single property name followed by one or two accessors. Rust and Jorje 68 both reject `Integer x,y {get;set;}`, `Integer x=1 {get;}` and `Integer x {set;} = 1;`. Ordinary fields still accept multiple names and initializers. Read-only and write-only properties remain valid.
+* Jorje rejects labeled break and continue, `Integer f()[] {}`, anonymous construction bodies and a comment between the parameter type and ellipsis in the tested variadic form. The plugin accepts them. These are parser differences pending language-level validation.
 
 ### 5. SOQL and SOSL
 

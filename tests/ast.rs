@@ -879,3 +879,27 @@ fn apexdoc_links_skip_quoted_angle_brackets_when_finding_the_label() {
     assert_eq!(doc.inline[0].display_text(), Some("Read more"));
     assert_eq!(doc.inline[1].display_text(), Some("Résumé <b>here</b>"));
 }
+
+#[test]
+fn properties_have_one_uninitialized_declarator() {
+    let src = "class C { Integer a, b=1; public Integer[] items /* values */ {get; private set;} Integer x {set;} Integer y {get;} }";
+    let ast = Ast::parse(src, "cls").unwrap();
+    let mut members = ast.declarations().next().unwrap().members();
+    let field = members.next().unwrap();
+    assert_eq!(field.variables().count(), 2);
+    assert!(field.variables().last().unwrap().initializer().is_some());
+    for name in ["items", "x", "y"] {
+        let property = members.next().unwrap();
+        assert!(property.is_property());
+        assert_eq!(property.name().unwrap().text(), name);
+        assert_eq!(property.variables().count(), 1);
+    }
+    for invalid in [
+        "Integer x, y {get;set;}",
+        "Integer x=1 {get;}",
+        "Integer x {set;} = 1;",
+    ] {
+        let src = format!("class C {{ {invalid} }}");
+        assert!(Ast::parse(&src, "cls").is_err(), "{src}");
+    }
+}
