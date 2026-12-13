@@ -955,3 +955,33 @@ fn soql_join_subqueries_select_one_unqualified_field() {
         }
     }
 }
+
+#[test]
+fn soql_join_operands_distinguish_aliases_from_relationships() {
+    stable(
+        "soql",
+        &[
+            (
+                "select Id from Contact c where C.Id in (select ContactId from Case)",
+                "WHERE C.Id IN",
+            ),
+            (
+                "select Id from Contact where Account.Id in :ids and Owner.Id not in ('x','y')",
+                "Account.Id IN :ids",
+            ),
+        ],
+    );
+    for left in [
+        "Account.Id",
+        "c.Account.Id",
+        "calendar_year(CreatedDate)",
+        "X__c-Y__c",
+    ] {
+        for op in ["in", "not in"] {
+            let query =
+                format!("select Id from Contact c where {left} {op} (select Id from Account)");
+            let err = format_text(&query, "soql", &Configuration::default()).unwrap_err();
+            assert!(err.contains("direct field"), "{query}: {err}");
+        }
+    }
+}
