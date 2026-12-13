@@ -711,6 +711,12 @@ impl<'a> SearchResult<'a> {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryUpdate {
+    Tracking,
+    ViewStat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupingKind {
     Plain,
     Rollup,
@@ -760,6 +766,22 @@ impl<'a> Clause<'a> {
             kind,
             items.take_while(|item| item.kind() != "having_clause"),
         ))
+    }
+
+    /// Written Knowledge UPDATE options, including repeated entries in source order.
+    pub fn updates(self) -> impl Iterator<Item = (QueryUpdate, Syntax<'a>)> {
+        (self.kind == ClauseKind::Update)
+            .then_some(self.syntax)
+            .into_iter()
+            .flat_map(Syntax::children)
+            .filter_map(|item| {
+                let kind = match item.node.child(0)?.kind() {
+                    "TRACKING" => QueryUpdate::Tracking,
+                    "VIEWSTAT" => QueryUpdate::ViewStat,
+                    _ => return None,
+                };
+                Some((kind, item))
+            })
     }
 
     /// Direct sort keys in source order, including for SOSL RETURNING objects.

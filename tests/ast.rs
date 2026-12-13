@@ -1009,3 +1009,21 @@ fn order_by_keys_keep_explicit_modifiers_and_query_scope() {
         .unwrap();
     assert_eq!((key.direction, key.nulls), (Some(Desc), Some(Last)));
 }
+
+#[test]
+fn knowledge_updates_preserve_order_and_ranges() {
+    use dprint_plugin_apex::ast::QueryUpdate::{Tracking, ViewStat};
+    for (ext, base) in [
+        ("sosl", "FIND 'é' RETURNING Knowledge__kav(Id)"),
+        ("soql", "SELECT Id FROM Knowledge__kav"),
+    ] {
+        let src = format!("{base} LIMIT 10 UPDATE viewStat, /* note */ TRACKING, tracking");
+        let ast = Ast::parse(&src, ext).unwrap();
+        let updates = ast.query().unwrap().clauses().flat_map(|c| c.updates());
+        assert!(updates.map(|(kind, item)| (kind, &src[item.range()])).eq([
+            (ViewStat, "viewStat"),
+            (Tracking, "TRACKING"),
+            (Tracking, "tracking")
+        ]));
+    }
+}
