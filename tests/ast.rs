@@ -840,3 +840,15 @@ fn apexdoc_link_text_can_describe_braces() {
     assert_eq!(doc.inline[1].display_text(), Some("Open { here"));
     assert_eq!(doc.tags[0].subject, Some("Other"));
 }
+
+#[test]
+fn apexdoc_anchor_attributes_can_start_after_a_line_break_or_tab() {
+    let raw = "/** See {@link <a\r\n * href=\"https://example.org\">Read more</a>}.\n * @see <a\thref=\"https://example.org\">Other page</a> Details\n */";
+    let doc = ApexDoc::parse(raw).unwrap();
+    assert_eq!(doc.description, "See Read more.");
+    assert_eq!(
+        doc.tags[0].subject,
+        Some("<a\thref=\"https://example.org\">Other page</a>")
+    );
+    assert_eq!(doc.tags[0].description, "Details");
+}
