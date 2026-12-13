@@ -790,3 +790,33 @@ fn soql_field_paths_keep_keyword_spelling() {
         )],
     );
 }
+
+#[test]
+fn soql_distance_arguments_and_clauses() {
+    stable(
+        "soql",
+        &[
+            (
+                "select distance(Home__c,Office__c,'km') from A",
+                "DISTANCE(Home__c, Office__c, 'km')",
+            ),
+            (
+                "select Id from A where distance(P,:origin,'MI') /* radius */ < :r order by distance(P,geolocation(:lat,:lon),'km')",
+                "ORDER BY DISTANCE(P, GEOLOCATION(:lat, :lon), 'km')",
+            ),
+        ],
+    );
+    for query in [
+        "select distance(:origin,P,'mi') from A",
+        "select distance(geolocation(1,2),P,'mi') from A",
+        "select distance(P,:origin,:unit) from A",
+        "select distance(P,:origin,'yd') from A",
+        "select Id from A where distance(P,:origin,'km') <= 1",
+        "select Id from A group by distance(P,:origin,'mi')",
+    ] {
+        assert!(
+            format_text(query, "soql", &Configuration::default()).is_err(),
+            "{query}"
+        );
+    }
+}

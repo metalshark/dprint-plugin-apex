@@ -124,6 +124,13 @@ fn reserved(name: &str, query: bool) -> bool {
 fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)> {
     let raw = |node: Node| &text[node.byte_range()];
     let field = |key| n.child_by_field_name(key);
+    let next_operand_or_operator = || {
+        let mut next = n.next_named_sibling()?;
+        while next.is_extra() {
+            next = next.next_named_sibling()?;
+        }
+        Some(next)
+    };
     match n.kind() {
         "int" if n.byte_range().len() >= 10 => {
             let token = raw(n);
@@ -225,11 +232,28 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
         "count_expression" if !raw(field("function_name")?).eq_ignore_ascii_case("count") => {
             return Some((n, "Only COUNT accepts an empty argument list"));
         }
-        "function_expression"
-            if n.parent()?.kind() == "function_expression"
-                && n.parent()?.parent()?.kind() == "function_expression" =>
-        {
-            return Some((n, "Query functions cannot be nested more than twice"));
+        "function_expression" => {
+            let parent = n.parent()?;
+            if parent.kind() == "function_expression"
+                && parent.parent()?.kind() == "function_expression"
+            {
+                return Some((n, "Query functions cannot be nested more than twice"));
+            }
+            // Only DISTANCE has a unit argument.
+            let unit = field("unit")?;
+            if !raw(unit).eq_ignore_ascii_case("'km'") && !raw(unit).eq_ignore_ascii_case("'mi'") {
+                return Some((unit, "Expected 'km' or 'mi' for DISTANCE"));
+            }
+            match parent.kind() {
+                "group_by_clause" => return Some((n, "DISTANCE is unavailable in GROUP BY")),
+                "comparison_expression" => {
+                    let op = next_operand_or_operator()?;
+                    if !matches!(raw(op), "<" | ">") {
+                        return Some((op, "DISTANCE requires < or >"));
+                    }
+                }
+                _ => {}
+            }
         }
         "subquery" => {
             let join = n.parent()?.kind() == "comparison_expression";
@@ -258,10 +282,7 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
             }
         }
         "set_comparison_operator" if matches!(n.child(0)?.kind(), "INCLUDES" | "EXCLUDES") => {
-            let mut next = n.next_named_sibling()?;
-            while next.is_extra() {
-                next = next.next_named_sibling()?;
-            }
+            let next = next_operand_or_operator()?;
             if next.kind() != "comparable_list" {
                 return Some((next, "Expected a parenthesized value list"));
             }
