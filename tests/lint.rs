@@ -481,3 +481,31 @@ fn apex_searches_require_their_own_returning_clause() {
         "find :term"
     );
 }
+
+#[test]
+fn static_modifiers_are_unsupported_only_inside_trigger_bodies() {
+    let src = "trigger T on Account(after undelete) {
+        static /* shared */ final Integer n = 1;
+        public STATIC void f() {}
+        String label = 'static'; // static
+        Helper.process();
+    }";
+    let result = lint_file("T.trigger", src, &LintRequest::default());
+    assert!(!result.has_errors);
+    let modifiers: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            assert_eq!(
+                diagnostic.category.as_deref(),
+                Some("lint/correctness/noUnsupportedSyntax")
+            );
+            let range = diagnostic.range.unwrap();
+            &src[range.start() as usize..range.end() as usize]
+        })
+        .collect();
+    assert_eq!(modifiers, ["static", "STATIC"]);
+    let script = "trigger T on Account(before insert) {} class Helper { static void process() {} }";
+    let result = lint(script, &LintRequest::default());
+    assert!(!result.has_errors && result.diagnostics.is_empty());
+}
