@@ -1118,3 +1118,36 @@ fn sosl_search_groups_are_contextual() {
         );
     }
 }
+
+#[test]
+fn standalone_sosl_format_aliases() {
+    stable(
+        "sosl",
+        &[
+            (
+                "find {Ada} returning Account(CreatedDate,format(CreatedDate) shown)",
+                "CreatedDate, FORMAT(CreatedDate) shown",
+            ),
+            (
+                "find :term returning Account(format(convertCurrency(AnnualRevenue)) /* alias */ shown)",
+                "FORMAT(CONVERTCURRENCY(AnnualRevenue)) /* alias */ shown",
+            ),
+        ],
+    );
+    for (ext, query) in [
+        (
+            "apex",
+            "return [find :term returning Account(format(CreatedDate) shown)];",
+        ),
+        ("sosl", "find {Ada} returning Account(count(Id) shown)"),
+        (
+            "sosl",
+            "find {Ada} returning Account(format(CreatedDate) group)",
+        ),
+    ] {
+        assert!(
+            format_text(query, ext, &Configuration::default()).is_err(),
+            "{query}"
+        );
+    }
+}

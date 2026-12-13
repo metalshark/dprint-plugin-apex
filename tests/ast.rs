@@ -490,7 +490,7 @@ fn query_predicates_and_search_results() {
         "COUNT(Id)"
     );
     let ast = Ast::parse(
-        "FIND :term RETURNING Account(Id,Name WHERE Name=:key LIMIT :cap),Contact(Id)",
+        "FIND :term RETURNING Account(Id,Name,FORMAT(CreatedDate) shown WHERE Name=:key LIMIT :cap),Contact(Id)",
         "sosl",
     )
     .unwrap();
@@ -503,7 +503,17 @@ fn query_predicates_and_search_results() {
     assert_eq!(results[0].object.text(), "Account");
     assert_eq!(
         results[0].fields().map(Syntax::text).collect::<Vec<_>>(),
-        ["Id", "Name"]
+        ["Id", "Name", "FORMAT(CreatedDate) shown"]
+    );
+    assert_eq!(
+        results[0]
+            .fields()
+            .last()
+            .unwrap()
+            .field("alias")
+            .unwrap()
+            .text(),
+        "shown"
     );
     assert_eq!(
         results[0]

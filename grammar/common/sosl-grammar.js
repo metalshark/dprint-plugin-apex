@@ -59,7 +59,15 @@ module.exports = {
     ),
 
   selected_fields: ($) =>
-    commaJoined1(choice($._value_expression, $.fields_expression)),
+    commaJoined1(
+      choice(
+        $._value_expression,
+        $.fields_expression,
+        alias($.sosl_field_alias, $.alias_expression),
+      ),
+    ),
+  sosl_field_alias: ($) =>
+    seq($.function_expression, field("alias", $.identifier)),
 
   using_phrase_search: ($) => ci("PHRASE SEARCH"),
   using_advanced_search: ($) => ci("ADVANCED SEARCH"),

@@ -242,6 +242,17 @@ fn context_error<'a>(
             let name = match n.kind() {
                 "storage_alias" | "alias_expression" => {
                     let alias = field("alias")?;
+                    if n.parent()?.kind() == "selected_fields" {
+                        let function = n.child(0)?.child_by_field_name("function_name")?;
+                        if !raw(function).eq_ignore_ascii_case("format") {
+                            return Some((alias, "Expected FORMAT for an SOSL field alias"));
+                        }
+                        let search = std::iter::successors(n.parent(), Node::parent)
+                            .find(|p| p.kind() == "sosl_query_body")?;
+                        if search.parent()?.kind() == "query_expression" {
+                            return Some((alias, "SOSL field aliases are unavailable in Apex"));
+                        }
+                    }
                     // Salesforce reserves GROUP as an alias, but Group is an sObject.
                     if raw(alias).eq_ignore_ascii_case("group") {
                         return Some((alias, "Reserved query alias"));

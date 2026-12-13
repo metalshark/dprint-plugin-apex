@@ -70,7 +70,7 @@ Start with [embedded queries][langCon_apex_SOQL], [bind expressions][langCon_ape
 | Search terms | [Syntax][sforce_api_calls_sosl_syntax], [FIND and escaping][sforce_api_calls_sosl_find], [search groups][sforce_api_calls_sosl_in], [examples][sforce_api_calls_sosl_examples] |
 | Object-specific results | [RETURNING][sforce_api_calls_sosl_returning], [WHERE][sforce_api_calls_sosl_where], [ORDER BY][sforce_api_calls_sosl_select_order_by_with_limit], [LIMIT][sforce_api_calls_sosl_limit], [OFFSET][sforce_api_calls_sosl_offset] |
 | Scope | [List views][sforce_api_calls_sosl_using_listview], [division][sforce_api_calls_sosl_with], [network][sforce_api_calls_sosl_with_network_id], [price book][sforce_api_calls_sosl_with_pricebook_id], [data categories][sforce_api_calls_sosl_with_data_category] |
-| Presentation | [Highlights][sforce_api_calls_sosl_with_highlight], [snippets][sforce_api_calls_sosl_with_snippet], [spell correction][sforce_api_calls_sosl_with_spell_correction], [metadata][sforce_api_calls_sosl_with_metadata], [translated labels][sforce_api_calls_sosl_tolabel] |
+| Presentation | [FORMAT](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-sosl-format.html), [Highlights][sforce_api_calls_sosl_with_highlight], [snippets][sforce_api_calls_sosl_with_snippet], [spell correction][sforce_api_calls_sosl_with_spell_correction], [metadata][sforce_api_calls_sosl_with_metadata], [translated labels][sforce_api_calls_sosl_tolabel] |
 | Tracking and limits | [Keyword tracking][sforce_api_calls_sosl_update_tracking], [view statistics][sforce_api_calls_sosl_update_viewstat], [search limits][sforce_api_calls_sosl_limits] |
 
 ## Parser comparisons and gaps
