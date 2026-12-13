@@ -1411,3 +1411,29 @@ fn apex_loop_control_accepts_comments_but_no_labels() {
         ],
     );
 }
+
+#[test]
+fn apex_constructors_keep_type_arguments_on_the_type() {
+    for src in [
+        "return new C() {};",
+        "return new Api.C(1) /* body */ { void run() {} };",
+        "return new <String> C();",
+        "return new <Id,Account> Map();",
+    ] {
+        assert!(
+            format_text(src, "apex", &Configuration::default()).is_err(),
+            "{src}"
+        );
+    }
+    stable(
+        "apex",
+        &[
+            ("class Local {} Object value=new Local();", "new Local()"),
+            ("return new List<Account>();", "new List<Account>()"),
+            (
+                "return new Map<String,Integer>{'a'=>1};",
+                "new Map<String, Integer>{ 'a' => 1 }",
+            ),
+        ],
+    );
+}

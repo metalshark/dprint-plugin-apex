@@ -325,14 +325,10 @@ module.exports = grammar({
       prec.dynamic(1, seq(field("type", $._unannotated_type), ".", ci("class"))),
 
     object_creation_expression: ($) =>
-      prec.right(
-        seq(
-          ci("new"),
-          field("type_arguments", optional($.type_arguments)),
-          field("type", $._simple_type),
-          field("arguments", $.argument_list),
-          optional($.class_body),
-        ),
+      seq(
+        ci("new"),
+        field("type", $._simple_type),
+        field("arguments", $.argument_list),
       ),
 
     field_access: ($) =>
