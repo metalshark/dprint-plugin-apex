@@ -168,6 +168,38 @@ pub(crate) fn embedded_search(node: Node) -> bool {
         .is_some_and(|p| p.kind() == "query_expression")
 }
 
+#[derive(Eq, Hash, PartialEq)]
+enum SwitchValue<'a> {
+    Null,
+    Number(i64),
+    String(&'a str),
+    Enum(String),
+}
+
+fn switch_value<'a>(node: Node, text: &'a str) -> Option<SwitchValue<'a>> {
+    let raw = |n: Node| &text[n.byte_range()];
+    let number = |n| raw(n).trim_end_matches(['l', 'L']).parse::<i64>().ok();
+    Some(match node.kind() {
+        "null_literal" => SwitchValue::Null,
+        "string_literal" | "multi_line_string_literal" => SwitchValue::String(raw(node)),
+        "identifier" => SwitchValue::Enum(raw(node).to_ascii_lowercase()),
+        "int" => SwitchValue::Number(number(node)?),
+        "unary_expression" => {
+            let operand = node.child_by_field_name("operand")?;
+            if operand.kind() != "int" {
+                return None;
+            }
+            let magnitude = number(operand)?;
+            SwitchValue::Number(match node.child_by_field_name("operator")?.kind() {
+                "-" => -magnitude,
+                "+" => magnitude,
+                _ => return None,
+            })
+        }
+        _ => return None,
+    })
+}
+
 fn context_error<'a>(
     n: Node<'a>,
     text: &str,
@@ -275,12 +307,28 @@ fn context_error<'a>(
                 return Some((name, "Reserved query identifier"));
             }
         }
-        "switch_rule" => {
-            let label = n.child(0)?;
-            if label.child(label.child_count() - 1)?.kind() == "else"
-                && next_non_extra_sibling().is_some()
-            {
-                return Some((label, "Apex when else must be the last switch branch"));
+        "switch_block" => {
+            let mut values = std::collections::HashSet::new();
+            let mut cursor = n.walk();
+            let mut rules = n
+                .named_children(&mut cursor)
+                .filter(|c| !c.is_extra())
+                .peekable();
+            while let Some(rule) = rules.next() {
+                let label = rule.child(0)?;
+                if label.child(label.child_count() - 1)?.kind() == "else" {
+                    if rules.peek().is_some() {
+                        return Some((label, "Apex when else must be the last switch branch"));
+                    }
+                    break;
+                }
+                for value in label.named_children(&mut label.walk()) {
+                    if let Some(key) = switch_value(value, text)
+                        && !values.insert(key)
+                    {
+                        return Some((value, "Duplicate Apex when value"));
+                    }
+                }
             }
         }
         "accessor_list" => {

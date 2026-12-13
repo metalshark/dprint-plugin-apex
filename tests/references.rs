@@ -1264,3 +1264,28 @@ fn apex_switch_default_must_be_last() {
         )],
     );
 }
+
+#[test]
+fn apex_switch_values_are_unique_within_each_switch() {
+    for branches in [
+        "when null, NULL {}",
+        "when 1 {} when 1L {}",
+        "when -3, - /* sign */ 3 {}",
+        "when 'A' {} when 'A' {}",
+        "when RED, red {}",
+    ] {
+        let source = format!("switch on x {{ {branches} }}");
+        let error = format_text(&source, "apex", &Configuration::default()).unwrap_err();
+        assert!(error.contains("Duplicate Apex when value"), "{error}");
+    }
+    stable(
+        "apex",
+        &[
+            ("switch on x { when 'A','a' {} }", "when 'A', 'a'"),
+            (
+                "switch on x { when -1,1 { switch on y { when 1 {} } } }",
+                "switch on y {",
+            ),
+        ],
+    );
+}
