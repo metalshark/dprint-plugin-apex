@@ -655,3 +655,18 @@ fn soql_fractional_seconds() {
         }
     }
 }
+
+#[test]
+fn soql_time_zone_boundaries() {
+    for prefix in ["", "2024-01-01t"] {
+        for zone in ["z", "+17:59", "-18:00", "+1800"] {
+            check_query_literal(&format!("{prefix}12:34:56{zone}"), true);
+        }
+        for zone in ["-18:01", "+19:00", "-2400", "+1260"] {
+            check_query_literal(&format!("{prefix}12:34:56{zone}"), false);
+        }
+        for zone in ["+1801", "-2359"] {
+            check_query_literal(&format!("{prefix}12:34:56{zone}"), prefix.is_empty());
+        }
+    }
+}
