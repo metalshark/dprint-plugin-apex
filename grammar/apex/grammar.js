@@ -514,7 +514,13 @@ module.exports = grammar({
       ),
 
     run_as_statement: ($) =>
-      seq(ci("System.runAs"), field("user", $.argument_list), $.block),
+      seq(
+        field("object", $.primary_expression),
+        $._property_navigation,
+        field("name", $.identifier),
+        field("user", $.argument_list),
+        $.block,
+      ),
 
     annotation: ($) =>
       seq(
@@ -565,7 +571,15 @@ module.exports = grammar({
     enum_body: ($) => seq("{", commaJoined($.enum_constant), "}"),
 
     enum_constant: ($) =>
-      seq(optional($.modifiers), field("name", $.identifier)),
+      choice(
+        seq(optional($.modifiers), field("name", $.identifier)),
+        // These contextual names can also start a modifier.
+        field("name", choice(
+          ...["with", "without", "inherited", "transient"].map((word) =>
+            alias(ci(word), $.identifier),
+          ),
+        )),
+      ),
 
     class_declaration: ($) =>
       seq(
@@ -910,7 +924,7 @@ module.exports = grammar({
     int: () => /\d+/,
     decimal_floating_point_literal: () => /(?:\d+\.\d+|\.\d+)[dD]?/,
     string_literal: () =>
-      /'(\\(?:[nNrRtTbBfF"'\\]|[uU][a-fA-F0-9]{4})|[^\\'\r\n])*'/,
+      /'(\\(?:[nNrRtTbBfFsS"'\\]|[uU][a-fA-F0-9]{4})|[^\\'\r\n])*'/,
 
     multi_line_string_literal: ($) =>
       token(seq("'''", repeat(/[^']''?[^']|\\'|[^']/), "'''")),

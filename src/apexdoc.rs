@@ -28,22 +28,33 @@ pub enum BlockKind {
     Custom,
 }
 
+// The parser and printer share the standard tag spellings. Extensions are
+// accepted by the AST but keep their original spelling during formatting.
+const BLOCK_TAGS: &[(&str, BlockKind)] = &[
+    ("@author", BlockKind::Author),
+    ("@deprecated", BlockKind::Deprecated),
+    ("@example", BlockKind::Example),
+    ("@group", BlockKind::Group),
+    ("@param", BlockKind::Param),
+    ("@return", BlockKind::Return),
+    ("@see", BlockKind::See),
+    ("@since", BlockKind::Since),
+    ("@throws", BlockKind::Throws),
+    ("@version", BlockKind::Version),
+];
+
 impl BlockKind {
     fn from_name(name: &str) -> Self {
-        match name.to_ascii_lowercase().as_str() {
-            "param" => Self::Param,
-            "return" => Self::Return,
-            "throws" | "exception" => Self::Throws,
-            "group" => Self::Group,
-            "see" => Self::See,
-            "example" => Self::Example,
-            "since" => Self::Since,
-            "author" => Self::Author,
-            "version" => Self::Version,
-            "deprecated" => Self::Deprecated,
-            "description" => Self::Description,
-            _ => Self::Custom,
+        if name.eq_ignore_ascii_case("description") {
+            return Self::Description;
         }
+        if name.eq_ignore_ascii_case("exception") {
+            return Self::Throws;
+        }
+        BLOCK_TAGS
+            .iter()
+            .find(|(tag, _)| tag[1..].eq_ignore_ascii_case(name))
+            .map_or(Self::Custom, |&(_, kind)| kind)
     }
 }
 
@@ -96,7 +107,9 @@ fn clean(text: &str) -> String {
         out.push('\n');
         out.push_str(content(line));
     }
-    out.trim().to_owned()
+    out.truncate(out.trim_end().len());
+    out.drain(..out.len() - out.trim_start().len());
+    out
 }
 
 fn tag_name(s: &str) -> &str {
@@ -128,11 +141,11 @@ fn inline_tags(body: &str, origin: usize) -> impl Iterator<Item = InlineTag<'_>>
                 continue;
             }
             pos += name.len();
-            let kind = match name.to_ascii_lowercase().as_str() {
-                "code" => InlineKind::Code,
-                "literal" => InlineKind::Literal,
-                "link" => InlineKind::Link,
-                "hidden" => InlineKind::Hidden,
+            let kind = match name {
+                n if n.eq_ignore_ascii_case("code") => InlineKind::Code,
+                n if n.eq_ignore_ascii_case("literal") => InlineKind::Literal,
+                n if n.eq_ignore_ascii_case("link") => InlineKind::Link,
+                n if n.eq_ignore_ascii_case("hidden") => InlineKind::Hidden,
                 _ => InlineKind::Custom,
             };
             let (length, closed) =
@@ -415,61 +428,226 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
     comment_end.map_or((recovery.unwrap_or(code.len()), false), |i| (i, true))
 }
 
+// Only the standard block tags have canonical spellings. Leave extensions alone.
+fn block_tag(word: &str) -> Option<&'static str> {
+    if !word.starts_with('@') {
+        return None;
+    }
+    BLOCK_TAGS
+        .iter()
+        .find(|(tag, _)| tag.eq_ignore_ascii_case(word))
+        .map(|&(tag, _)| tag)
+}
+
+fn group_name(word: &str) -> &str {
+    [
+        "Class",
+        "Enum",
+        "Interface",
+        "Method",
+        "Property",
+        "Variable",
+    ]
+    .into_iter()
+    .find(|name| name.eq_ignore_ascii_case(word))
+    .unwrap_or(word)
+}
+
+// Wrap prose as we emit it. Treat references, inline markup and indented
+// examples as opaque, so a space inside a signature or literal stays intact.
+fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mut usize) {
+    let column = std::mem::take(previous);
+    let mut words = line.split_whitespace().peekable();
+    let first = words.peek().and_then(|word| block_tag(word));
+    if line.is_empty()
+        || line.contains("{@")
+        || line.contains(['<', '`', '"'])
+        || first.is_none()
+            && (line.starts_with([' ', '@', '*', '-', '#', '>'])
+                || line.contains("  ")
+                || line.contains(" @"))
+        || first == Some("@see") && line.contains('(')
+    {
+        out.push_str(margin);
+        if !line.is_empty() {
+            out.push(' ');
+            if let Some(tag) = first {
+                out.push_str(tag);
+                out.push_str(&line.trim_start()[tag.len()..]);
+            } else {
+                out.push_str(line);
+            }
+        }
+        return;
+    }
+    let mut col = if first.is_none() { column } else { 0 };
+    let mut last_tag = None;
+    for word in words {
+        let tag = if first.is_some() {
+            block_tag(word)
+        } else {
+            None
+        };
+        let word = if last_tag == Some("@group") {
+            group_name(word)
+        } else {
+            tag.unwrap_or(word)
+        };
+        let subject = matches!(last_tag, Some("@param" | "@throws" | "@see" | "@group"));
+        last_tag = tag;
+        let len = word.chars().count();
+        if col == 0 || tag.is_some() || col + 1 + len > width && !subject && first != Some("@group")
+        {
+            out.push_str(margin);
+            col = 0;
+        }
+        out.push(' ');
+        out.push_str(word);
+        col += len + usize::from(col > 0);
+    }
+    if first != Some("@group") && !line.ends_with(['.', '!', '?', ':']) && col > width / 2 {
+        *previous = col;
+    }
+}
+
 pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String {
     if raw.len() < 6 || raw.starts_with("/***") {
         return raw.into();
     }
-    let mut rendered = String::new();
-    let mut pos = 3;
-    for tag in inline_tags(&raw[3..raw.len() - 2], 3) {
+    // A continuation line starts with the enclosing indentation and " * ".
+    let columns = if config.use_tabs {
+        indent.len() * usize::from(config.indent_width.min(24))
+    } else {
+        indent.len()
+    };
+    let options = Configuration {
+        line_width: config.line_width.saturating_sub(columns as u32 + 3),
+        format_apex_doc: false,
+        new_line_kind: dprint_core::configuration::NewLineKind::LineFeed,
+        ..*config
+    };
+    let compact = !raw.contains(['\r', '\n']);
+    let width = options.line_width as usize;
+    let body = &raw[3..raw.len() - 2];
+    let mut single = compact && (body.contains("{@") || body.trim().chars().count() + 4 <= width);
+    if single && body.trim_start().starts_with('@') {
+        single = body
+            .split_whitespace()
+            .filter(|s| block_tag(s).is_some())
+            .nth(1)
+            .is_none();
+    }
+    let mut protected = false;
+    let mut examples = Vec::new();
+    for tag in inline_tags(body, 0) {
         if !tag.closed {
             return raw.into();
         }
-        if tag.kind != InlineKind::Code || tag.content.is_empty() {
+        if tag.kind != InlineKind::Code {
+            protected |= body[tag.range.clone()].contains(['\r', '\n']);
             continue;
         }
-        let options = Configuration {
-            format_apex_doc: false,
-            new_line_kind: dprint_core::configuration::NewLineKind::LineFeed,
-            ..*config
-        };
-        if let Ok(formatted) = format_text(&tag.content, "apex", &options) {
-            rendered.push_str(&raw[pos..tag.range.start]);
-            let formatted = formatted.trim_end().replace('\n', "\n * ");
-            let sep = if formatted.contains('\n') || raw[tag.range.clone()].contains(['\r', '\n']) {
-                "\n"
-            } else {
-                " "
-            };
-            rendered.push_str(&format!("{{@{}{sep}{formatted}{sep}}}", tag.name));
-            pos = tag.range.end;
+        // Keep the original delimiters. Only the bytes between them change.
+        let start = tag.range.start + 2 + tag.name.len();
+        let end = tag.range.end - 1;
+        if tag.content.is_empty() {
+            examples.push((start..end, String::new(), false));
+            continue;
         }
+        let Ok(mut code) = format_text(&tag.content, "apex", &options) else {
+            protected = true;
+            continue;
+        };
+        code.truncate(code.trim_end().len());
+        let inline_width = "{@  }".len() + tag.name.len() + code.chars().count();
+        let multiline = code.contains('\n') || inline_width > width;
+        single &= !multiline && inline_width + 4 <= width;
+        examples.push((start..end, code, multiline));
     }
-    let rendered = if pos == 3 {
-        clean(&raw[3..raw.len() - 2])
-    } else {
-        rendered.push_str(&raw[pos..raw.len() - 2]);
-        clean(&rendered)
-    };
-    if rendered.is_empty() {
-        return raw.into();
-    }
-    if !raw.contains(['\r', '\n']) && !rendered.contains('\n') {
-        return format!("/** {rendered} */");
-    }
+
     let mut out = String::with_capacity(raw.len());
     out.push_str("/**");
-    for line in rendered.lines() {
-        out.push('\n');
-        out.push_str(indent);
-        out.push_str(" *");
+    let margin = if single {
+        String::new()
+    } else {
+        format!("\n{indent} *")
+    };
+    let push_line = |out: &mut String, line: &str| {
+        out.push_str(&margin);
         if !line.is_empty() {
             out.push(' ');
-            out.push_str(line)
+            out.push_str(line);
         }
+    };
+    // Source slices end at a tag name or the end of the comment. After an
+    // example, the first line starts with its closing brace on the current line.
+    let mut end = None;
+    let mut source = |out: &mut String, text: &str| {
+        let mut previous = 0;
+        for (i, line) in lines(text).enumerate() {
+            let line = if i == 0 {
+                line.trim_end()
+            } else {
+                content(line)
+            };
+            let line = if end.is_none() {
+                line.trim_start()
+            } else {
+                line
+            };
+            if end.is_none() && line.is_empty() {
+                continue;
+            }
+            if let Some(prefix) = line.strip_suffix("{@code")
+                && !single
+                && (prefix.trim().is_empty() || prefix.trim_end().ends_with(':') || prefix == "}")
+            {
+                if prefix == "}" {
+                    out.push('}');
+                } else if !prefix.trim().is_empty() {
+                    push_line(out, prefix.trim_end());
+                } else if let Some(last) = end {
+                    out.truncate(last);
+                }
+                push_line(out, "{@code");
+            } else if end.is_some() && i == 0 {
+                out.push_str(line);
+            } else if protected || single && !line.trim_start().starts_with('@') {
+                push_line(out, line);
+            } else {
+                prose(out, line, &margin, width, &mut previous);
+            }
+            if !line.is_empty() {
+                end = Some(out.len());
+            }
+        }
+    };
+    let mut pos = 0;
+    for (range, code, multiline) in examples {
+        source(&mut out, &body[pos..range.start]);
+        if code.is_empty() {
+            pos = range.end;
+            continue;
+        }
+        if multiline {
+            for line in code.lines() {
+                push_line(&mut out, line);
+            }
+            out.push_str(&margin);
+        } else {
+            out.push(' ');
+            out.push_str(&code);
+        }
+        out.push(' ');
+        pos = range.end;
     }
-    out.push('\n');
-    out.push_str(indent);
+    source(&mut out, &body[pos..]);
+    let Some(end) = end else { return raw.into() };
+    out.truncate(end); // Discard trailing blank comment lines.
+    if !single {
+        out.push('\n');
+        out.push_str(indent);
+    }
     out.push_str(" */");
     out
 }
@@ -478,25 +656,43 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
 // surrounding markup independently so prose, literals and references cannot
 // disappear behind a successful Apex reparse.
 pub(crate) fn equivalent(old: &str, new: &str) -> bool {
-    fn markup(raw: &str) -> Option<String> {
+    fn markup(raw: &str) -> Option<(String, Vec<String>)> {
         if !raw.starts_with("/**") || !raw.ends_with("*/") {
             return None;
         }
         let body = raw.get(3..raw.len() - 2)?;
         if !body.contains("{@") {
-            return Some(clean(body));
+            return Some((clean(body), Vec::new()));
         }
         let mut text = String::with_capacity(raw.len());
+        let mut protected = Vec::new();
         let mut pos = 3;
-        for tag in inline_tags(body, 3).filter(|t| t.kind == InlineKind::Code && t.closed) {
-            text.push_str(&raw[pos..tag.range.start]);
-            text.push_str("{@code}");
-            pos = tag.range.end;
+        for tag in inline_tags(body, 3) {
+            if tag.kind == InlineKind::Code && tag.closed {
+                text.push_str(&raw[pos..tag.range.start]);
+                text.push_str(" {@code} ");
+                pos = tag.range.end;
+            } else {
+                protected.push(tag.content);
+            }
         }
         text.push_str(raw.get(pos..raw.len() - 2)?);
-        Some(clean(&text))
+        Some((clean(&text), protected))
     }
-    matches!((markup(old),markup(new)),(Some(a),Some(b)) if a==b)
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        let mut group = false;
+        text.split_whitespace().map(move |word| {
+            let tag = block_tag(word);
+            let value = if group {
+                group_name(word)
+            } else {
+                tag.unwrap_or(word)
+            };
+            group = tag == Some("@group");
+            value
+        })
+    }
+    matches!((markup(old),markup(new)),(Some((a, x)),Some((b, y))) if x == y && words(&a).eq(words(&b)))
 }
 
 #[cfg(test)]
@@ -521,5 +717,9 @@ mod tests {
             "/** {@literal x = 1;} */"
         ));
         assert!(!equivalent("/** {@code x=1;} */", "/** */"));
+        assert!(!equivalent(
+            "/** {@literal a  b} */",
+            "/** {@literal a b} */"
+        ));
     }
 }

@@ -195,3 +195,10 @@ def cases(group):
         ]:
             src = f"SELECT Id FROM Account {tail}"
             yield src, "soql", src
+    elif group == "expanded":
+        from expanded import expanded
+        yield from expanded(WORDS)
+    elif group == "boundaries":
+        from expanded import boundaries
+        for ext, src in dict.fromkeys(boundaries()):
+            yield src, ext, src

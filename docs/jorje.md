@@ -1,5 +1,7 @@
 # Jorje compatibility audit
 
+See the [13 December review](jorje-gaps.md) for subsequent findings, including the [ApexDoc comparison](apexdoc-review.md).
+
 12 December 2026 · Apex API 68.0 · plugin 0.1.0
 
 See the [expanded compatibility review](jorje-review.md) for additional probes, formatter refusals, AST differences and ApexDoc findings.

@@ -86,7 +86,7 @@ def operators(java):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--review", choices=["syntax", "names", "edges"],
+    modes.add_argument("--review", choices=["syntax", "names", "edges", "expanded", "boundaries"],
                        help="Run additional synthetic compatibility probes")
     modes.add_argument("--operators", action="store_true", help="Compare expression grouping")
     modes.add_argument("--library", action="store_true", help="Read stubs from the pinned JAR")

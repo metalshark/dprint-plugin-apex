@@ -84,7 +84,7 @@ public static List<Account> accounts(Set<Id> ids) {
 }
 ```
 
-ApexDoc comments get consistent leading stars. Valid Apex inside `{@code ...}` uses the same formatter, including nested collection braces. Unparseable examples retain their code. Other documentation tags are preserved. Put `// dprint-ignore`, `// prettier-ignore` or `// biome-ignore format` before a syntax node to preserve its internal layout. The directive also preserves intervening comments, including ApexDoc, and stops after that node.
+ApexDoc comments get consistent leading stars. Valid Apex inside `{@code ...}` uses the same formatter, with the indentation and comment prefix deducted from the available width. See the [ApexDoc fixture comparison](docs/apexdoc-review.md) for compatibility with Prettier IMO and Jorje. Unparseable examples retain their code. Standard block tags use lowercase names. Prose wraps within the comment margin. Unknown tags, literal text and references retain their spelling. Put `// dprint-ignore`, `// prettier-ignore` or `// biome-ignore format` before a syntax node to preserve its internal layout. The directive also preserves intervening comments, including ApexDoc, and stops after that node.
 
 Both hosts use the same [options](schema.json). Plugin values override host globals.
 
@@ -113,7 +113,7 @@ A whole options object can be bound with `SET OPTIONS :opts`. Standalone and emb
 
 The [Rust AST and runnable example](src/ast.rs) use borrowed views over one Tree-sitter tree. Start with `Ast::parse(source, extension)`. Use `declarations()` for Apex types and triggers, `statements()` for scripts and `query()` for standalone SOQL or SOSL. The views expose generic and array types, annotations, loop fields, branches, switch patterns, exceptions, collection entries and DML modes.
 
-For arrays, `TypeRef::array_rank()` counts declared dimensions. `Expression::array_dimensions()` yields one optional size per bracket pair in source order. For example, `new Integer[5][]` yields the expression `5` followed by `None`. Use `entries()` for initializer values.
+For arrays, `TypeRef::array_rank()` counts declared dimensions. `Expression::array_dimensions()` yields one optional size per bracket pair in source order. The current grammar can misclassify indexing after array creation. See the [array audit](docs/jorje-gaps.md#2-array-creation-and-indexing-have-different-trees). Use `entries()` for initializer values.
 
 Constructor statements include explicit `this(...)` and `super(...)` calls in source order. Use `constructor_target()` and `constructor_arguments()` to inspect them.
 
@@ -129,7 +129,7 @@ Experimental. This is a syntax formatter, not an Apex compiler. It formats entir
 
 ## Parser compatibility
 
-The [Jorje audit](docs/jorje.md) records the original differences and their resolution. The 78 original probes run in the Rust test suite. The [expanded review](docs/jorje-review.md) covers 1,782 additional opt-in cases and the intentional differences. Its optional comparison tool uses Java during development. Neither Java nor Jorje is part of the plugin build or runtime.
+The [Jorje audit](docs/jorje.md) records the original differences and their resolution. The 78 original probes run in the Rust test suite. The [expanded review](docs/jorje-review.md) covers 1,782 additional opt-in cases and the intentional differences. The [cross-context audit](docs/jorje-gaps.md) covers 7,236 more cases, including known formatting and AST discrepancies. The optional comparison tool uses Java during development. Neither Java nor Jorje is part of the plugin build or runtime.
 
 ## Development
 

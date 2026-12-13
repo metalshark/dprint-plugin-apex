@@ -1,5 +1,7 @@
 # Jorje 68.0 follow-up review
 
+See the [13 December review](jorje-gaps.md) for subsequent findings, including the [ApexDoc comparison](apexdoc-review.md).
+
 12 December 2026 · [Pinned JAR and original audit](jorje.md) · [Additional probes](../scripts/jorje/review.py)
 
 The [comparison driver](../scripts/jorje/compare.py) checks the input, reparses formatted output with Jorje and checks that a second formatting pass is identical. All 484 operator pairs now have the same grouping. All 1,197 name probes and 44 edge cases agree. The two extra acceptances in the syntax suite exercise the same Data 360 option list in standalone and embedded SOQL.

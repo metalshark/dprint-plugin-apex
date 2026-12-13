@@ -76,7 +76,7 @@ public class JorjeProbe {
                     case "apexdoc" -> ApexDocParser.parse(request[1], Locations.NONE)
                         .map(d -> d.getDescription() + " | " + d.getParams() + " | "
                             + d.getReturnDescription() + " | " + d.getThrowsDocs() + " | "
-                            + d.getGroup() + " | " + d.getCustomTags()).orElse("unparsed");
+                            + d.getExample() + " | " + d.getGroup() + " | " + d.getCustomTags()).orElse("unparsed");
                     default -> parse(request[0], request[1]);
                 };
             } catch (Exception | StackOverflowError e) {

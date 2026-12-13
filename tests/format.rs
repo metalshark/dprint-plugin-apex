@@ -296,3 +296,184 @@ fn width_checks_reset_after_wrapping_outer_arguments() {
         assert_eq!(format_text(input, "apex", &cfg).unwrap(), expected);
     }
 }
+
+#[test]
+fn embedded_examples_use_the_remaining_columns() {
+    // Two levels of indentation and the " * " prefix leave 35 columns.
+    let source =
+        "class A{class B{/** {@code Account item=new Account(Name='Acme');} */void f(){}}}";
+    for (tabs, indent) in [(false, "      "), (true, "\t\t")] {
+        let cfg = Configuration {
+            indent_width: 3,
+            use_tabs: tabs,
+            line_width: 44,
+            ..Default::default()
+        };
+        let out = format_text(source, "cls", &cfg).unwrap();
+        let unit = if tabs { "\t" } else { "   " };
+        assert!(
+            out.contains(&format!(
+                "{indent} * Account item =\n{indent} * {unit}new Account(Name = 'Acme');"
+            )),
+            "{out}"
+        );
+        assert_eq!(format_text(&out, "cls", &cfg).unwrap(), out);
+    }
+}
+
+#[test]
+fn apexdoc_code_wraps_at_the_boundary_without_touching_other_tags() {
+    let cfg = Configuration {
+        line_width: 32,
+        ..Default::default()
+    };
+    let src = "/** {@code Integer count=1;} */";
+    let compact = "/** {@code Integer count = 1; } */\n";
+    let expanded = "/**\n * {@code\n * Integer count = 1;\n * }\n */\n";
+    for (width, expected) in [
+        (compact.trim().len() as u32, compact),
+        (32, "/**\n * {@code Integer count = 1; }\n */\n"),
+        (1, expanded),
+    ] {
+        let options = Configuration {
+            line_width: width,
+            ..cfg
+        };
+        for input in [src, expected] {
+            assert_eq!(format_text(input, "apex", &options).unwrap(), expected);
+        }
+    }
+    let raw = "/**\n * {@literal a=b} {@link A#f()}\n * {@code invalid.. }\n * {@code Integer count=1;}\n */\n";
+    let out = format_text(raw, "apex", &cfg).unwrap();
+    assert_eq!(out, raw.replace("count=1;}", "count = 1; }"));
+    assert_eq!(format_text(&out, "apex", &cfg).unwrap(), out);
+}
+
+#[test]
+fn long_initializers_keep_the_call_or_collection_header_together() {
+    let cfg = Configuration {
+        line_width: 40,
+        ..Default::default()
+    };
+    let src = "Boolean isValid=Example.validateAccount(account);Map<String, String> values=new Map<String,String>{'k'=>'v'};";
+    let expected = "Boolean isValid =\n  Example.validateAccount(account);\nMap<String, String> values =\n  new Map<String, String>{ 'k' => 'v' };\n";
+    for input in [src, expected] {
+        assert_eq!(format_text(input, "apex", &cfg).unwrap(), expected);
+    }
+}
+
+#[test]
+fn outer_comment_owns_margins_and_endings_across_example_ranges() {
+    let cfg = Configuration {
+        line_width: 40,
+        new_line_kind: dprint_core::configuration::NewLineKind::CarriageReturnLineFeed,
+        ..Default::default()
+    };
+    let input = "class A{/** Résumé {@code Integer x=1;}\n *\n * @example {@code Account item=new Account(Name='Acme');} then {@code x++;}\n * @see Account\n */void f(){}}";
+    let expected = "class A {
+  /**
+   * Résumé {@code Integer x = 1; }
+   *
+   * @example {@code
+   * Account item =
+   *   new Account(Name = 'Acme');
+   * } then {@code x++; }
+   * @see Account
+   */
+  void f() {}
+}
+"
+    .replace('\n', "\r\n");
+    for source in [input, &expected] {
+        assert_eq!(format_text(source, "cls", &cfg).unwrap(), expected);
+    }
+}
+
+#[test]
+fn apexdoc_standard_tags_and_inline_markup() {
+    let input = "/**
+ * @Author  Ada @Since 1.0 @Version 2
+ * @Deprecated Use {@link Api#call(Integer, String) new API}.
+ * @Param  key   Lookup key
+ * @Return {@literal a   b}
+ * @Throws   QueryException  Missing
+ * @See Api#call(Integer, String)
+ * @Group mEtHoD
+ * @Example
+ * {@code
+ * Integer x=1;
+ * }
+ * {@hidden internal}
+ * @Custom  Keep  THIS
+ */";
+    let expected = "/**
+ * @author Ada
+ * @since 1.0
+ * @version 2
+ * @deprecated Use {@link Api#call(Integer, String) new API}.
+ * @param key Lookup key
+ * @return {@literal a   b}
+ * @throws QueryException Missing
+ * @see Api#call(Integer, String)
+ * @group Method
+ * @example
+ * {@code Integer x = 1; }
+ * {@hidden internal}
+ * @Custom  Keep  THIS
+ */
+";
+    check(input, "apex", expected);
+    let doc = dprint_plugin_apex::apexdoc::ApexDoc::parse(expected).unwrap();
+    assert_eq!(doc.tags.len(), 11);
+    assert_eq!(doc.inline.len(), 4);
+}
+
+#[test]
+fn apexdoc_wraps_prose_within_the_comment_margin() {
+    let input = "class A{/**\n * A short explanation of how to find a record.\n * @Param key The key used to find a record.\n * @Group Own Group Name\n * @See Tools#lookup(Integer, String)\n */void f(){}}";
+    let expected = "class A {
+  /**
+   * A short explanation of how to
+   * find a record.
+   * @param key The key used to find
+   * a record.
+   * @group Own Group Name
+   * @see Tools#lookup(Integer, String)
+   */
+  void f() {}
+}
+";
+    let cfg = Configuration {
+        line_width: 36,
+        ..Default::default()
+    };
+    for src in [input, expected] {
+        assert_eq!(format_text(src, "cls", &cfg).unwrap(), expected);
+    }
+}
+
+#[test]
+fn apexdoc_imo_examples_and_object_suffixes() {
+    check(
+        "/**
+ * Example: {@code account__C a=new account__C(); }{@code x++;}
+ *
+ * {@code }
+ * {@code Knowledge__datacategoryselection k;}
+ */",
+        "apex",
+        "/**
+ * Example:
+ * {@code Account__c a = new Account__c(); }
+ * {@code x++; }
+ * {@code}
+ * {@code Knowledge__DataCategorySelection k; }
+ */
+",
+    );
+    check(
+        "myPkg.account__C value; ns__custom__C row; a.field__C='account__C';",
+        "apex",
+        "myPkg.account__C value;\nns__custom__c row;\na.field__C = 'account__C';\n",
+    );
+}

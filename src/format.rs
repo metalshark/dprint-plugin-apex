@@ -237,7 +237,12 @@ impl<'tree> Printer<'_, 'tree> {
         let mut ignore_next = false;
         for (i, &child) in children.iter().enumerate() {
             let kind = child.kind();
-            let inner = i > 0 && (fields || conditions || split && i + 1 < children.len());
+            let wrap_value = k == "variable_declarator"
+                && i > 0
+                && children[i - 1].kind() == "assignment_operator"
+                && self.wrap_initializer(child, col + 1, (depth + 1) * indent);
+            let inner =
+                i > 0 && (wrap_value || fields || conditions || split && i + 1 < children.len());
             let level = depth + usize::from(inner);
             if i > 0 {
                 let prev = children[i - 1];
@@ -264,7 +269,8 @@ impl<'tree> Printer<'_, 'tree> {
                     && gap == 0
                     && !matches!(p, "{" | "(")
                     && !self.text[child.byte_range()].starts_with("/**");
-                let newline = p == "line_comment"
+                let newline = wrap_value
+                    || p == "line_comment"
                     || !trailing
                         && (root
                             || list_break
@@ -286,7 +292,10 @@ impl<'tree> Printer<'_, 'tree> {
                             || gap > 0 && comment);
                 if newline {
                     self.out.push('\n');
-                    if gap > 1 && preserve_lines && p != "{" && kind != "}" {
+                    let annotated_method = p == "method_declaration"
+                        && kind == "method_declaration"
+                        && self.text[child.byte_range()].starts_with('@');
+                    if annotated_method || gap > 1 && preserve_lines && p != "{" && kind != "}" {
                         self.out.push('\n')
                     }
                     for _ in 0..level {
@@ -316,9 +325,31 @@ impl<'tree> Printer<'_, 'tree> {
         col
     }
 
+    // Move a call to the next line if it fits there whole. Collection literals
+    // already break at the opening brace, so only measure their "new Type{".
+    fn wrap_initializer(&mut self, value: Node<'tree>, start: usize, next: usize) -> bool {
+        let width = self.config.line_width as usize;
+        let (node, extra) = match value.kind() {
+            "method_invocation" | "object_creation_expression" => (value, 1), // semicolon
+            "map_creation_expression" | "array_creation_expression"
+                if value.child_by_field_name("value").is_some() =>
+            {
+                (value.child_by_field_name("type").unwrap(), "new {".len())
+            }
+            _ => return false,
+        };
+        self.flat_width(node, width.saturating_sub(next + extra))
+            .is_some_and(|len| start + len + extra > width)
+    }
+
+    fn fits(&mut self, node: Node<'tree>, remaining: usize) -> bool {
+        self.flat_width(node, remaining).is_some()
+    }
+
     // Stop as soon as the group exceeds its budget. A cursor keeps even
     // very long binary chains off the Wasm call stack.
-    fn fits(&mut self, node: Node<'tree>, mut remaining: usize) -> bool {
+    fn flat_width(&mut self, node: Node<'tree>, budget: usize) -> Option<usize> {
+        let mut remaining = budget;
         let cursor = &mut self.cursor;
         let parents = &mut self.width_parents;
         cursor.reset(node);
@@ -334,7 +365,7 @@ impl<'tree> Printer<'_, 'tree> {
                 .take(remaining.saturating_add(1))
                 .count();
             if len > remaining {
-                return false;
+                return None;
             }
             remaining -= len;
             loop {
@@ -342,14 +373,14 @@ impl<'tree> Printer<'_, 'tree> {
                 if cursor.goto_next_sibling() {
                     if !tight(parents.last().unwrap(), previous, cursor.node(), self.text) {
                         if remaining == 0 {
-                            return false;
+                            return None;
                         }
                         remaining -= 1;
                     }
                     break;
                 }
                 if !cursor.goto_parent() || cursor.node() == node {
-                    return true;
+                    return Some(budget - remaining);
                 }
                 parents.pop();
             }
@@ -389,6 +420,18 @@ fn layout_children<'tree>(node: Node<'tree>, cursor: &mut TreeCursor<'tree>) -> 
 fn tight(parent: &str, prev: Node, next: Node, text: &str) -> bool {
     let left = prev.kind();
     let right = next.kind();
+    // In Jorje, joining System to the dot commits to the special runAs
+    // statement token. Preserve a separated member access in expressions.
+    if right == "."
+        && left == "identifier"
+        && matches!(parent, "method_invocation" | "field_access")
+        && text[prev.byte_range()].eq_ignore_ascii_case("System")
+        && next
+            .next_sibling()
+            .is_some_and(|name| text[name.byte_range()].eq_ignore_ascii_case("runAs"))
+    {
+        return false;
+    }
     // A whitespace-free pair of signs can become an increment or decrement.
     if parent == "unary_expression"
         && matches!(left, "+" | "-")
@@ -550,12 +593,43 @@ fn canonical<'a>(raw: &'a str, words: &[&'a str]) -> &'a str {
 
 fn leaf(node: Node, raw: &str, query: bool, parent: &str, out: &mut String) {
     let kind = node.kind();
+    if kind == "type_identifier"
+        && let Some((base, suffix)) = raw.rsplit_once("__")
+    {
+        // Preserve custom and namespaced stems. Only recognized object
+        // suffixes use platform casing, and only in a type position.
+        const SUFFIXES: &[&str] = &[
+            "b",
+            "c",
+            "ChangeEvent",
+            "DataCategorySelection",
+            "dlm",
+            "dlo",
+            "e",
+            "Feed",
+            "History",
+            "ka",
+            "kav",
+            "mdt",
+            "Share",
+            "x",
+        ];
+        if let Some(known) = SUFFIXES.iter().find(|s| s.eq_ignore_ascii_case(suffix)) {
+            out.push_str(canonical(base, TYPES));
+            out.push_str("__");
+            out.push_str(known);
+        } else {
+            out.push_str(raw);
+        }
+        return;
+    }
     let value = match kind {
         "type_identifier" | "boolean_type" => canonical(raw, TYPES),
         "identifier" if parent == "query_option" => canonical(raw, QUERY_OPTIONS),
         "identifier" if parent == "annotation" => canonical(raw, ANNOTATIONS),
         "identifier" if parent == "annotation_key_value" => canonical(raw, ANNOTATION_KEYS),
-        "Package" | "Version" | "Request" | "System.runAs" | "testMethod" => kind,
+        "identifier" if parent == "run_as_statement" => canonical(raw, &["System", "runAs"]),
+        "Package" | "Version" | "Request" | "testMethod" => kind,
         _ if !node.is_named()
             || query
                 && matches!(
