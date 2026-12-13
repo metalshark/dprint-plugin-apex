@@ -596,3 +596,32 @@ fn multiline_inline_tags_protect_only_their_own_contents() {
         assert_eq!(format_text(src, "apex", &cfg).unwrap(), expected);
     }
 }
+
+#[test]
+fn shift_comments_preserve_case_and_line_boundaries() {
+    for op in ["< /* A */ < /* B */ =", ">> /* A */ =", "> // Keep\n>>="] {
+        check(&format!("a{op}b;"), "apex", &format!("a {op} b;\n"));
+    }
+    for op in [
+        "</* Left */<",
+        "> /* Right */ >",
+        "> /* A */ > /* B */ >",
+        ">> // Keep\n>",
+    ] {
+        check(
+            &format!("return a==b{op}c+1;"),
+            "apex",
+            &format!("return a == b {op} c + 1;\n"),
+        );
+    }
+    check(
+        "return a> // Keep\r\n>b;",
+        "apex",
+        "return a > // Keep\n> b;\n",
+    );
+    check(
+        "return a</* Comparison */b;",
+        "apex",
+        "return a < /* Comparison */ b;\n",
+    );
+}
