@@ -41,7 +41,7 @@ python3 scripts/references.py 'polymorphic'
 
 Start with [the official tag table][apex_doc_format] and [worked examples][apex_doc_examples]. The declaration immediately following a documentation comment determines what its tags describe. An intervening comment matters. Keep prose, block tags and inline tags distinct.
 
-* Compare `@param` names and ordering with the method or constructor signature. Check `@return` against the return type and `@throws` against the documented exception. Lint checks parameter names, order, duplicates and returns. It checks for missing exception names without resolving exception types.
+* Compare `@param` names and ordering with the method or constructor signature. Check `@return` against the return type and `@throws` against the documented exception. Lint checks parameter names, order, duplicates and returns. Only methods and constructors accept parameter and exception tags. Only non-void methods accept return tags. It checks for missing exception names without resolving exception types.
 * Treat `{@link ...}` and `@see` as references that can include overloaded signatures. Preserve literal text and unknown tags. The formatter’s choice to parse complete `{@code ...}` examples as Apex is a style convention.
 * Preserve descriptions and metadata such as `@example`, `@group`, `@deprecated`, `@since` and `@version`. A documentation mismatch belongs in a lint diagnostic.
 

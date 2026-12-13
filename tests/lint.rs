@@ -257,3 +257,35 @@ fn selections_include_missing_tokens_at_their_edges() {
         assert!(selected(0, point - 1).diagnostics.is_empty());
     }
 }
+
+#[test]
+fn apexdoc_callable_tags_require_the_right_declaration() {
+    let src = "/** @param key Key */ class Example {
+        /** @return Value */ String value { get; set; }
+        /** @throws MyException Error */ Integer total;
+        /** @throws MyException Error */ Example() {}
+        /** @return Value */ String read() {return value;}
+    }";
+    let result = lint(src, &LintRequest::default());
+    assert!(!result.has_errors);
+    let tags: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|d| {
+            assert_eq!(
+                d.category.as_deref(),
+                Some("lint/correctness/noInvalidApexDoc")
+            );
+            let range = d.range.unwrap();
+            &src[range.start() as usize..range.end() as usize]
+        })
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            "@param key Key",
+            "@return Value",
+            "@throws MyException Error"
+        ]
+    );
+}
