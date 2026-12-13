@@ -229,8 +229,15 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
                 return Some((n, "Parenthesize instanceof when combining comparisons"));
             }
         }
-        "count_expression" if !raw(field("function_name")?).eq_ignore_ascii_case("count") => {
-            return Some((n, "Only COUNT accepts an empty argument list"));
+        "count_expression" => {
+            if !raw(field("function_name")?).eq_ignore_ascii_case("count") {
+                return Some((n, "Only COUNT accepts an empty argument list"));
+            }
+            // Look only at the query owning this SELECT, including in subqueries.
+            let query = n.parent()?.parent()?;
+            if let Some(order) = query.child_by_field_name("order_by_clause") {
+                return Some((order, "ORDER BY is unavailable with COUNT()"));
+            }
         }
         "function_expression" => {
             let parent = n.parent()?;
