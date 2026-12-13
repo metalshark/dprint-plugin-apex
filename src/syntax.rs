@@ -122,7 +122,7 @@ fn reserved(name: &str, query: bool) -> bool {
 }
 
 // A source alias may qualify a direct join field without traversing a relationship.
-fn direct_join_operand(left: Node, text: &str) -> bool {
+fn direct_join_operand(left: Node, query: Node, text: &str) -> bool {
     if left.kind() != "field_identifier" {
         return false;
     }
@@ -137,10 +137,7 @@ fn direct_join_operand(left: Node, text: &str) -> bool {
     if parts.count() != 1 {
         return false;
     }
-    let Some(from) = std::iter::successors(left.parent(), Node::parent)
-        .find(|n| matches!(n.kind(), "soql_query_body" | "sosl_query_body"))
-        .and_then(|query| query.child_by_field_name("from_clause"))
-    else {
+    let Some(from) = query.child_by_field_name("from_clause") else {
         return false;
     };
     let name = &text[prefix.byte_range()];
@@ -309,8 +306,21 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
             let parent = n.parent()?;
             let join = parent.kind() == "comparison_expression";
             if join {
+                // Stop at this WHERE so an independent query in an Apex bind
+                // never inherits restrictions from the enclosing expression.
+                let mut scope = parent.parent()?;
+                while scope.kind() == "and_expression" {
+                    scope = scope.parent()?;
+                }
+                if scope.kind() != "where_clause" {
+                    return Some((parent, "Joins require a WHERE condition outside OR and NOT"));
+                }
+                let query = scope.parent()?;
+                if query.parent().is_some_and(|p| p.kind() == "subquery") {
+                    return Some((parent, "Joins are unavailable inside subquery filters"));
+                }
                 let left = parent.child(0)?;
-                if !direct_join_operand(left, text) {
+                if !direct_join_operand(left, query, text) {
                     return Some((left, "Expected a direct field on the left of a join"));
                 }
             }
