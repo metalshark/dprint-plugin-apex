@@ -6,7 +6,7 @@ module.exports = {
     seq(
       $.find_clause,
       optional($.in_clause),
-      optional($.returning_clause),
+      optional(field("returning_clause", $.returning_clause)),
       repeat(alias($.sosl_with_clause, $.with_clause)),
       optional($.sosl_using_clause),
       optional($.limit_clause),

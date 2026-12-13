@@ -353,7 +353,9 @@ fn apexdoc_overload_delimiters_match_for_links_and_see_tags() {
 fn sosl_metadata_warns_only_on_unrecognized_plain_values() {
     let req = LintRequest::default();
     for value in ["'LaBeLs'", r"'\u004cABELS'", "'FIELDS'", "''"] {
-        let src = format!("return [find 'é' with metadata = /* label */ {value}];");
+        let src = format!(
+            "return [find 'é' returning Contact(Name) with metadata = /* label */ {value}];"
+        );
         let result = lint(&src, &req);
         assert!(!result.has_errors);
         if matches!(value, "'FIELDS'" | "''") {
@@ -462,4 +464,20 @@ fn highlight_advisory_is_specific_to_embedded_searches() {
     );
     let skipped = req.with_skip(vec!["correctness/noUnsupportedSyntax".into()]);
     assert!(lint(&src, &skipped).diagnostics.is_empty());
+}
+
+#[test]
+fn apex_searches_require_their_own_returning_clause() {
+    let req = LintRequest::default();
+    let query = "find :term in name fields limit 5";
+    assert!(lint_file("query.sosl", query, &req).diagnostics.is_empty());
+    let src = format!("Object a=[{query}]; Object b=[find :term returning Contact];");
+    let result = lint(&src, &req);
+    assert!(!result.has_errors);
+    assert_eq!(result.diagnostics.len(), 1);
+    let span = result.diagnostics[0].range.unwrap();
+    assert_eq!(
+        &src[span.start() as usize..span.end() as usize],
+        "find :term"
+    );
 }

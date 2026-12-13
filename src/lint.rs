@@ -193,7 +193,7 @@ impl LintHandler<Configuration> for Apex {
                         && (n.kind() == "sosl_query_body"
                             || n.child_by_field_name("with_clause").is_some()) =>
                 {
-                    check_categories(Syntax::new(n, text), |target, msg| {
+                    check_query_clauses(Syntax::new(n, text), |target, msg| {
                         report(target.range(), Some(5), Some(msg.into()));
                     });
                     continue;
@@ -285,7 +285,7 @@ impl LintHandler<Configuration> for Apex {
     }
 }
 
-fn check_categories(search: Syntax<'_>, mut warn: impl FnMut(Syntax<'_>, &'static str)) {
+fn check_query_clauses(search: Syntax<'_>, mut warn: impl FnMut(Syntax<'_>, &'static str)) {
     fn filters_status(predicate: Predicate<'_>) -> bool {
         if let Some((field, _, _)) = predicate.comparison() {
             return field.text().eq_ignore_ascii_case("PublishStatus");
@@ -311,15 +311,29 @@ fn check_categories(search: Syntax<'_>, mut warn: impl FnMut(Syntax<'_>, &'stati
         }
         groups[i] = name;
     }
-    let Some(category) = first.filter(|_| search.kind() == "sosl_query_body") else {
+    if search.kind() != "sosl_query_body" {
+        return;
+    }
+    let Some(returning) = search.field("returning_clause").and_then(Syntax::clause) else {
+        if let Some(category) = first {
+            warn(
+                category,
+                "Add a RETURNING clause to this data category search.",
+            );
+        } else if search
+            .parent()
+            .is_some_and(|p| p.kind() == "query_expression")
+        {
+            warn(
+                search.child("find_clause").unwrap_or(search),
+                "Add a RETURNING clause to SOSL in Apex.",
+            );
+        }
         return;
     };
-    let Some(returning) = search.child("returning_clause").and_then(Syntax::clause) else {
-        return warn(
-            category,
-            "Add a RETURNING clause to this data category search.",
-        );
-    };
+    if first.is_none() {
+        return;
+    }
     for result in returning.returning() {
         let name = result.object.text();
         let article = name.eq_ignore_ascii_case("KnowledgeArticleVersion")
