@@ -196,6 +196,16 @@ impl LintHandler<Configuration> for Apex {
                     );
                     continue;
                 }
+                "with_network_expression"
+                    if enabled[5] && Syntax::new(n, text).child("null_literal").is_some() =>
+                {
+                    report(
+                        n.byte_range(),
+                        Some(5),
+                        Some("Specify a quoted NetworkId. Use an all-zero ID for an internal search.".into()),
+                    );
+                    continue;
+                }
                 "with_pricebook_expression"
                     if enabled[5] && Syntax::new(n, text).child("comparable_list").is_some() =>
                 {

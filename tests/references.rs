@@ -1169,3 +1169,34 @@ fn sosl_snippet_lengths_preserve_api_fallback_values() {
     let err = format_text(query, "apex", &Configuration::default()).unwrap_err();
     assert!(err.contains("nonnegative snippet length"), "{err}");
 }
+
+#[test]
+fn sosl_network_filters_use_quoted_ids() {
+    stable(
+        "sosl",
+        &[(
+            "find {Ada} returning User(Id where Name like 'A%') with network in ('a',/* next */'b')",
+            "WHERE Name LIKE 'A%')\nWITH NETWORK IN ('a', /* next */ 'b')",
+        )],
+    );
+    stable(
+        "apex",
+        &[(
+            "return [find :term with network='000000000000000'];",
+            "WITH NETWORK = '000000000000000'",
+        )],
+    );
+    for filter in [
+        "= true",
+        "like 'x'",
+        "not in ('x')",
+        "in ('x',1)",
+        "in (:id)",
+    ] {
+        let query = format!("find :term with network {filter}");
+        assert!(
+            format_text(&query, "sosl", &Configuration::default()).is_err(),
+            "{query}"
+        );
+    }
+}
