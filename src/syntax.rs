@@ -105,8 +105,9 @@ fn reserved(name: &str, query: bool) -> bool {
     word.make_ascii_lowercase();
     match &*word {
         b"commit" => !query,
-        b"last" | b"returning" | b"set" | b"sharing" | b"transient" | b"with" | b"without"
-        | b"get" | b"find" | b"before" | b"after" | b"cube" | b"rollup" | b"count" => query,
+        b"bind" | b"excludes" | b"first" | b"includes" | b"java" | b"last" | b"returning"
+        | b"set" | b"sharing" | b"transient" | b"with" | b"without" | b"get" | b"find"
+        | b"before" | b"after" | b"cube" | b"rollup" | b"count" => query,
         b"abstract" | b"and" | b"as" | b"asc" | b"break" | b"bulk" | b"by" | b"catch"
         | b"class" | b"continue" | b"delete" | b"desc" | b"do" | b"else" | b"enum" | b"extends"
         | b"false" | b"final" | b"finally" | b"for" | b"from" | b"global" | b"having" | b"if"
@@ -181,7 +182,14 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
         "field_identifier" | "storage_identifier" | "storage_alias" | "alias_expression"
         | "sobject_return" => {
             let name = match n.kind() {
-                "storage_alias" | "alias_expression" => field("alias")?,
+                "storage_alias" | "alias_expression" => {
+                    let alias = field("alias")?;
+                    // Salesforce reserves GROUP as an alias, but Group is an sObject.
+                    if raw(alias).eq_ignore_ascii_case("group") {
+                        return Some((alias, "Reserved query alias"));
+                    }
+                    alias
+                }
                 "sobject_return" => field("object")?,
                 _ => n,
             };
