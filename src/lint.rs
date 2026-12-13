@@ -485,7 +485,8 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
         decl.kind,
         DeclarationKind::Constructor | DeclarationKind::Method
     );
-    let mut params = None;
+    let mut ordered = None;
+    let mut fallback = None;
     let mut next = 0;
     let mut returned = false;
     for tag in doc.tags {
@@ -502,13 +503,24 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
                     emit(tag.range, 4, "Expected a parameter name.".into());
                     continue;
                 };
-                let params = params.get_or_insert_with(|| {
+                // In-order tags need only the next declaration, even for partial docs.
+                if fallback.is_none()
+                    && let Some(param) = ordered.get_or_insert_with(|| decl.parameters()).next()
+                    && param
+                        .name()
+                        .is_some_and(|p| p.text().eq_ignore_ascii_case(name))
+                {
+                    next += 1;
+                    continue;
+                }
+                // After a mismatch, keep the matched prefix marked for duplicate checks.
+                let params = fallback.get_or_insert_with(|| {
                     decl.parameters()
-                        .filter_map(|p| Some((p.name()?.text(), false)))
+                        .enumerate()
+                        .filter_map(|(i, p)| Some((p.name()?.text(), i < next)))
                         .collect::<Vec<_>>()
                 });
-                // In declaration order each tag needs only one comparison.
-                let matches = |(param, _): &(&str, bool)| param.eq_ignore_ascii_case(name);
+                let matches = |(p, _): &(&str, bool)| p.eq_ignore_ascii_case(name);
                 let Some(index) = params
                     .get(next)
                     .is_some_and(matches)
