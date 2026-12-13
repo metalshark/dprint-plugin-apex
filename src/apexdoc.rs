@@ -368,6 +368,20 @@ fn reference(s: &str) -> Option<(&str, &str)> {
     Some((&s[..end], s[end..].trim()))
 }
 
+// The closing angle bracket must be outside quoted attribute values.
+fn anchor_label(anchor: &str) -> Option<&str> {
+    let mut quote = None;
+    for (i, byte) in anchor.bytes().enumerate() {
+        match (quote, byte) {
+            (None, b'>') => return Some(&anchor[i + 1..]),
+            (None, b'"' | b'\'') => quote = Some(byte),
+            (Some(open), _) if open == byte => quote = None,
+            _ => {}
+        }
+    }
+    None
+}
+
 impl InlineTag<'_> {
     /// Unknown and malformed tags keep their original markup.
     pub fn display_text(&self) -> Option<&str> {
@@ -380,7 +394,7 @@ impl InlineTag<'_> {
                 Some(if !label.is_empty() {
                     label
                 } else if let Some(anchor) = target.strip_suffix("</a>") {
-                    anchor.split_once('>')?.1
+                    anchor_label(anchor)?
                 } else {
                     target.trim_matches('"')
                 })

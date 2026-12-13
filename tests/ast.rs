@@ -852,3 +852,12 @@ fn apexdoc_anchor_attributes_can_start_after_a_line_break_or_tab() {
     );
     assert_eq!(doc.tags[0].description, "Details");
 }
+
+#[test]
+fn apexdoc_links_skip_quoted_angle_brackets_when_finding_the_label() {
+    let raw = r#"/** {@link <a href="https://example.org" title="A > B">Read more</a>}
+ * {@link <a title='A "quote" > B' href="/docs">Résumé <b>here</b></a>} */"#;
+    let doc = ApexDoc::parse(raw).unwrap();
+    assert_eq!(doc.inline[0].display_text(), Some("Read more"));
+    assert_eq!(doc.inline[1].display_text(), Some("Résumé <b>here</b>"));
+}
