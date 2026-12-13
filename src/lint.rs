@@ -188,7 +188,11 @@ impl LintHandler<Configuration> for Apex {
                     };
                     rule
                 }
-                "sosl_query_body" if enabled[5] => {
+                "sosl_query_body" | "soql_query_body"
+                    if enabled[5]
+                        && (n.kind() == "sosl_query_body"
+                            || n.child_by_field_name("with_clause").is_some()) =>
+                {
                     check_categories(Syntax::new(n, text), |target, msg| {
                         report(target.range(), Some(5), Some(msg.into()));
                     });
@@ -281,7 +285,25 @@ fn check_categories(search: Syntax<'_>, mut warn: impl FnMut(Syntax<'_>, &'stati
         predicate.terms().any(filters_status)
     }
 
-    let Some(category) = search.children().find_map(|c| c.clause()?.data_category()) else {
+    let mut groups = [""; 3];
+    let mut first = None;
+    let filters = search
+        .children()
+        .filter_map(Syntax::clause)
+        .flat_map(|c| c.category_filters());
+    for (i, filter) in filters.enumerate() {
+        first.get_or_insert(filter.syntax);
+        if i == groups.len() {
+            warn(filter.group, "Use at most three data category conditions.");
+            break;
+        }
+        let name = filter.group.text();
+        if groups[..i].iter().any(|g| g.eq_ignore_ascii_case(name)) {
+            warn(filter.group, "Specify each data category group only once.");
+        }
+        groups[i] = name;
+    }
+    let Some(category) = first.filter(|_| search.kind() == "sosl_query_body") else {
         return;
     };
     let Some(returning) = search.child("returning_clause").and_then(Syntax::clause) else {

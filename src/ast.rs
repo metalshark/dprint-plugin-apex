@@ -790,7 +790,7 @@ impl<'a> Clause<'a> {
         ))
     }
 
-    pub(crate) fn data_category(self) -> Option<Syntax<'a>> {
+    fn data_category(self) -> Option<Syntax<'a>> {
         if self.kind != ClauseKind::With {
             return None;
         }
