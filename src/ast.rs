@@ -710,7 +710,37 @@ impl<'a> SearchResult<'a> {
         self.syntax.children().filter_map(Syntax::clause)
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupingKind {
+    Plain,
+    Rollup,
+    Cube,
+}
+
 impl<'a> Clause<'a> {
+    /// Grouping mode and ordered expressions, excluding the HAVING predicate.
+    pub fn grouping(self) -> Option<(GroupingKind, impl Iterator<Item = Syntax<'a>>)> {
+        if self.kind != ClauseKind::GroupBy {
+            return None;
+        }
+        let mut items = self.syntax.children().peekable();
+        let first = *items.peek()?;
+        let kind = if first.kind() == "subtotal_expression" {
+            items = first.children().peekable();
+            match first.field("function_name")?.kind() {
+                "ROLLUP" => GroupingKind::Rollup,
+                "CUBE" => GroupingKind::Cube,
+                _ => return None,
+            }
+        } else {
+            GroupingKind::Plain
+        };
+        Some((
+            kind,
+            items.take_while(|item| item.kind() != "having_clause"),
+        ))
+    }
+
     pub fn predicate(self) -> Option<Predicate<'a>> {
         self.syntax.children().find_map(Syntax::predicate)
     }
