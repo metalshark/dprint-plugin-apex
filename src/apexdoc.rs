@@ -399,6 +399,21 @@ impl InlineTag<'_> {
 // Match the closing tag without treating braces inside strings or comments as delimiters.
 fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
     let apex = kind == InlineKind::Code;
+    // A brace inside a quoted title or anchor label is reference text.
+    // Track its delimiter in this scan so broken links still stop at later tags.
+    let mut link_text = if kind == InlineKind::Link {
+        let target = code.trim_start();
+        let start = code.len() - target.len();
+        if target.starts_with('"') {
+            Some((start, "\""))
+        } else if target.starts_with("<a ") {
+            Some((start, "</a>"))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let mut depth = 0;
     let mut quoted = false;
     let mut comment = false;
@@ -448,6 +463,12 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
                 // A later code line means the brace was part of the comment.
                 comment_end = None;
             }
+        }
+        if let Some((start, delimiter)) = link_text {
+            if i > start && code[i..].starts_with(delimiter) {
+                link_text = None;
+            }
+            continue;
         }
         if comment {
             if ch == '}' && depth == 0 {
