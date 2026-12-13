@@ -1228,3 +1228,22 @@ fn paging_sign_does_not_extend_the_integer_range() {
         }
     }
 }
+
+#[test]
+fn sosl_returning_objects_are_distinct_per_search() {
+    for objects in [
+        "Account(Id), Lead, ACCOUNT(Name)",
+        "ns.Account, NS /* scope */ . account(Id)",
+    ] {
+        let source = format!("find {{Ada}} returning {objects}");
+        let error = format_text(&source, "sosl", &Configuration::default()).unwrap_err();
+        assert!(error.to_string().contains("Duplicate object"), "{error}");
+    }
+    stable(
+        "sosl",
+        &[(
+            "find {Ada} returning ns.Account(Id),other.Account(Id),Account",
+            "ns.Account(Id), other.Account(Id), Account",
+        )],
+    );
+}
