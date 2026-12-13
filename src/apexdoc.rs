@@ -294,20 +294,25 @@ fn reference(s: &str) -> Option<(&str, &str)> {
     } else if s.starts_with("<a ") {
         s.find("</a>")? + 4
     } else {
-        let mut depth = 0usize;
+        // An overload has one parameter list. Only type arguments nest.
+        let mut parameters = false;
+        let mut generics = 0usize;
         let mut end = s.len();
         for (i, ch) in s.char_indices() {
             match ch {
-                '(' | '<' => depth += 1,
-                ')' | '>' => depth = depth.checked_sub(1)?,
-                _ if depth == 0 && ch.is_whitespace() => {
+                '(' if !parameters && generics == 0 => parameters = true,
+                ')' if parameters && generics == 0 => parameters = false,
+                '(' | ')' => return None,
+                '<' => generics += 1,
+                '>' => generics = generics.checked_sub(1)?,
+                _ if !parameters && generics == 0 && ch.is_whitespace() => {
                     end = i;
                     break;
                 }
                 _ => {}
             }
         }
-        if depth != 0 {
+        if parameters || generics != 0 {
             return None;
         }
         end
