@@ -1289,3 +1289,25 @@ fn apex_switch_values_are_unique_within_each_switch() {
         ],
     );
 }
+
+#[test]
+fn apex_switch_compares_decoded_strings_without_rewriting_escapes() {
+    for labels in [
+        r"'A', '\u0041'",
+        r"'\s', ' '",
+        r"'\n', '\u000A'",
+        r"'a😀b', 'a\uD83D\uDE00b'",
+        r"'\'', '\u0027'",
+    ] {
+        let source = format!("switch on x {{ when {labels} {{}} }}");
+        let error = format_text(&source, "apex", &Configuration::default()).unwrap_err();
+        assert!(error.contains("Duplicate Apex when value"), "{error}");
+    }
+    stable(
+        "apex",
+        &[(
+            r"switch on x { when 'a','\u0041','\\u0041','\uD800','\uD801','\\uD800' {} }",
+            r"when 'a', '\u0041', '\\u0041', '\uD800', '\uD801', '\\uD800'",
+        )],
+    );
+}
