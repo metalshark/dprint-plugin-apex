@@ -124,6 +124,25 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
     let raw = |node: Node| &text[node.byte_range()];
     let field = |key| n.child_by_field_name(key);
     match n.kind() {
+        "int" if n.byte_range().len() >= 10 => {
+            let token = raw(n);
+            if let Some(digits) = token.strip_suffix(['l', 'L']) {
+                if digits.parse::<i64>().is_err() {
+                    return Some((n, "Apex Long literal exceeds 9223372036854775807"));
+                }
+            } else if token.parse::<i32>().is_err() {
+                // Only inspect context on overflow. Query literals share this
+                // token, but binds switch back to Apex expression syntax.
+                for parent in std::iter::successors(n.parent(), Node::parent) {
+                    match parent.kind() {
+                        "bound_apex_expression" => break,
+                        "soql_query_body" | "sosl_query_body" => return None,
+                        _ => {}
+                    }
+                }
+                return Some((n, "Apex Integer literal exceeds 2147483647"));
+            }
+        }
         "method_invocation" | "field_access"
             if raw(n)
                 .as_bytes()
