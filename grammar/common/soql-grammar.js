@@ -1,6 +1,12 @@
 "use strict";
 const { ci, commaJoined1, joined } = require("./common.js");
 
+// Jorje accepts four-digit years 0001 through 9999 in both forms.
+const calendarDate = seq(
+  /(?:[1-9]\d{3}|0[1-9]\d{2}|00[1-9]\d|000[1-9])/,
+  /-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])/,
+);
+
 // Tree-sitter expands N consecutive optional clauses into 2^N productions.
 // Split them into small, nonempty hidden groups to keep the same flat tree.
 function ordered(...rules) {
@@ -476,11 +482,11 @@ module.exports = {
   query_string: () =>
     /'(\\(?:[nNrRtTbBfF"'_%\\]|[uU][a-fA-F0-9]{4})|[^\\'\r\n])*'/,
   decimal: ($) => /[+-]?(?:\d+(\.\d+)?|\.\d+)/,
-  date: ($) => /[1-4][0-9]{3}-(?:0[1-9]|1[0-2])-(?:[0-2][1-9]|[1-2]0|3[0-1])/,
+  date: () => token(calendarDate),
   time: ($) =>
     /(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?(?:Z|[+-][01]\d:?[0-5]\d)/,
-  date_time: ($) =>
-    /[1-4][0-9]{3}-(?:0[1-9]|1[0-2])-(?:[0-2][1-9]|[1-2]0|3[0-1])T([0-1]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-][0-1]\d:?[0-5]\d)/,
+  date_time: () =>
+    token(seq(calendarDate, /T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-][01]\d:?[0-5]\d)/)),
   currency_literal: ($) => /[A-Za-z]{3}\d+(\.\d+)?/,
   identifier: ($) => /[A-Za-z][A-Za-z\d_]*/,
 };
