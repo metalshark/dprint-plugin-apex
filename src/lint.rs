@@ -37,7 +37,7 @@ const RULES: [(&str, &str, &str); 6] = [
     (
         "correctness",
         "noUnsupportedSyntax",
-        "Use supported trigger events and SOSL options.",
+        "Use supported trigger events and query options.",
     ),
 ];
 
@@ -194,6 +194,21 @@ impl LintHandler<Configuration> for Apex {
                         Some(5),
                         Some("Use after undelete. Salesforce has no before undelete event.".into()),
                     );
+                    continue;
+                }
+                "offset_clause" if enabled[5] => {
+                    let Some(value) = n.child_by_field_name("value") else {
+                        continue;
+                    };
+                    if value.kind() == "int"
+                        && !matches!(text[value.byte_range()].parse::<i32>(), Ok(0..=2000))
+                    {
+                        report(
+                            value.byte_range(),
+                            Some(5),
+                            Some("Use an OFFSET between 0 and 2000.".into()),
+                        );
+                    }
                     continue;
                 }
                 kind @ ("with_network_expression"

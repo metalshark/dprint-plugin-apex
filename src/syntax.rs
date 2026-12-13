@@ -189,11 +189,15 @@ fn context_error<'a>(
                 if digits.parse::<i64>().is_err() {
                     return Some((n, "Apex Long literal exceeds 9223372036854775807"));
                 }
-            } else if token.parse::<i32>().is_err() {
+            } else if token.trim_start_matches('-').parse::<i32>().is_err() {
                 // Only inspect context on overflow. Query literals share this
                 // token, but binds switch back to Apex expression syntax.
                 for parent in std::iter::successors(n.parent(), Node::parent) {
                     match parent.kind() {
+                        // Jorje parses the magnitude before applying the paging sign.
+                        "limit_clause" | "offset_clause" => {
+                            return Some((n, "Query paging magnitude exceeds 2147483647"));
+                        }
                         "bound_apex_expression" => break,
                         "soql_query_body" | "sosl_query_body" => return None,
                         _ => {}

@@ -361,3 +361,26 @@ fn sosl_metadata_warns_only_on_unrecognized_plain_values() {
         }
     }
 }
+
+#[test]
+fn query_offset_warnings_cover_only_out_of_range_literals() {
+    for value in ["-1", "-0", "0", "002000", "2001", ":pages[0]"] {
+        for query in [
+            format!("find :term returning Contact(Id offset /* skip */ {value})"),
+            format!("select Id from Contact limit 3000 offset {value}"),
+        ] {
+            let src = format!("return [{query}];");
+            let result = lint(&src, &LintRequest::default());
+            assert!(!result.has_errors, "{src}");
+            assert_eq!(
+                result.diagnostics.len(),
+                usize::from(matches!(value, "-1" | "2001")),
+                "{src}"
+            );
+            if let Some(d) = result.diagnostics.first() {
+                let span = d.range.unwrap();
+                assert_eq!(&src[span.start() as usize..span.end() as usize], value);
+            }
+        }
+    }
+}
