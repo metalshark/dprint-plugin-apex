@@ -1,6 +1,15 @@
 "use strict";
 const { ci, commaJoined1, joined } = require("./common.js");
 
+// A function keyword followed by a dot starts a field path.
+const fieldName = ($) =>
+  choice(
+    $.identifier,
+    ...["FIELDS", "DISTANCE", "TYPEOF", "FORMULA", "CUBE", "ROLLUP"].map(
+      (word) => alias(ci(word), $.identifier),
+    ),
+  );
+
 const periods = ["WEEK", "MONTH", "QUARTER", "YEAR", "FISCAL_QUARTER", "FISCAL_YEAR"];
 
 // Jorje accepts four-digit years 0001 through 9999 in both forms.
@@ -394,15 +403,8 @@ module.exports = {
       ),
     ),
 
-  dotted_identifier: ($) => seq($.identifier, repeat1(seq(".", $.identifier))),
-  field_identifier: ($) =>
-    choice(
-      $.identifier,
-      $.dotted_identifier,
-      ...["FIELDS", "DISTANCE", "TYPEOF", "FORMULA"].map((word) =>
-        alias(ci(word), $.identifier),
-      ),
-    ),
+  dotted_identifier: ($) => seq(fieldName($), repeat1(seq(".", $.identifier))),
+  field_identifier: ($) => choice(fieldName($), $.dotted_identifier),
   field_list: ($) =>
     seq(commaJoined1(choice($.identifier, $.dotted_identifier))),
 
