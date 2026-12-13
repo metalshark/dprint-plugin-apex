@@ -820,3 +820,37 @@ fn soql_distance_arguments_and_clauses() {
         );
     }
 }
+
+#[test]
+fn count_ordering_is_scoped_to_the_same_query() {
+    stable(
+        "soql",
+        &[
+            (
+                "select count() from Account limit 5",
+                "COUNT()\nFROM Account\nLIMIT 5",
+            ),
+            (
+                "select count(Id) total from Account group by Name order by count(Id)",
+                "ORDER BY COUNT(Id)",
+            ),
+            (
+                "select Id,(select count() from Contacts) from Account order by Name",
+                "ORDER BY Name",
+            ),
+        ],
+    );
+    for query in [
+        "select count() from Account order /*sort*/ by Name",
+        "select Id,(select count() from Contacts order by Name) from Account",
+    ] {
+        let embedded = format!("return [{query}];");
+        for (ext, src) in [("soql", query), ("apex", embedded.as_str())] {
+            let err = format_text(src, ext, &Configuration::default()).unwrap_err();
+            assert!(
+                err.contains("ORDER BY is unavailable with COUNT()"),
+                "{err}"
+            );
+        }
+    }
+}
