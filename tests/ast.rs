@@ -1027,3 +1027,43 @@ fn knowledge_updates_preserve_order_and_ranges() {
         ]));
     }
 }
+
+#[test]
+fn category_filters_keep_groups_and_lists_separate() {
+    use dprint_plugin_apex::ast::CategoryOperator::*;
+    for (ext, query) in [
+        ("soql", "SELECT Id FROM FAQ__kav"),
+        ("sosl", "FIND 'é' RETURNING FAQ__kav(Id)"),
+    ] {
+        let src = format!(
+            "{query} WITH DATA /* note */ CATEGORY Geo__c aT (US__c, /* next */ UK__c) AND Topic__c ABOVE FAQ__c AND Geo__c BELOW EU__c AND Team__c ABOVE_OR_BELOW All__c"
+        );
+        let ast = Ast::parse(&src, ext).unwrap();
+        let mut filters = ast
+            .query()
+            .unwrap()
+            .clauses()
+            .flat_map(|c| c.category_filters());
+        let first = filters.next().unwrap();
+        assert_eq!((first.group.text(), first.operator), ("Geo__c", At));
+        assert!(
+            first
+                .categories()
+                .map(|c| &src[c.range()])
+                .eq(["US__c", "UK__c"])
+        );
+        assert!(
+            filters
+                .map(|f| (
+                    f.group.text(),
+                    f.operator,
+                    f.categories().next().unwrap().text()
+                ))
+                .eq([
+                    ("Topic__c", Above, "FAQ__c"),
+                    ("Geo__c", Below, "EU__c"),
+                    ("Team__c", AboveOrBelow, "All__c")
+                ])
+        );
+    }
+}
