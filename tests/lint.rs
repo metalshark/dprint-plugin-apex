@@ -386,3 +386,27 @@ fn query_paging_warnings_cover_only_out_of_range_literals() {
         }
     }
 }
+
+#[test]
+fn category_searches_check_the_article_filter_in_its_own_scope() {
+    for (objects, warning) in [
+        ("", true),
+        (" returning KnowledgeArticleVersion(Id)", true),
+        (" returning FAQ__kav(Id where Title=:PublishStatus)", true),
+        (
+            " returning FAQ__kav(Id where Title=:f([select Id from Knowledge__kav where PublishStatus='Online']))",
+            true,
+        ),
+        (
+            " returning Knowledge__KAV(Id where Language='en_US' and (publishStatus=:state))",
+            false,
+        ),
+        (" returning Question(Id)", false),
+    ] {
+        let src =
+            format!("return [find :term{objects} with data /* note */ category Geo__c at US__c];");
+        let result = lint(&src, &LintRequest::default());
+        assert!(!result.has_errors, "{src}");
+        assert_eq!(result.diagnostics.len(), usize::from(warning), "{src}");
+    }
+}

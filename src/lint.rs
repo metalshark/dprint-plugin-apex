@@ -1,7 +1,7 @@
 use crate::{
     Apex, Configuration,
     apexdoc::{BlockKind, InlineKind},
-    ast::{Declaration, DeclarationKind, Expression, ExpressionKind, Syntax},
+    ast::{Declaration, DeclarationKind, Expression, ExpressionKind, Predicate, Syntax},
     syntax,
 };
 use biome_plugin_sdk::{AnalysisInput, LintHandler, types::*};
@@ -188,6 +188,12 @@ impl LintHandler<Configuration> for Apex {
                     };
                     rule
                 }
+                "sosl_query_body" if enabled[5] => {
+                    check_categories(Syntax::new(n, text), |target, msg| {
+                        report(target.range(), Some(5), Some(msg.into()));
+                    });
+                    continue;
+                }
                 "before_undelete" if enabled[5] => {
                     report(
                         n.byte_range(),
@@ -264,6 +270,48 @@ impl LintHandler<Configuration> for Apex {
         Ok(syntax::parse(input.text, syntax::extension(input.path))?
             .root_node()
             .to_sexp())
+    }
+}
+
+fn check_categories(search: Syntax<'_>, mut warn: impl FnMut(Syntax<'_>, &'static str)) {
+    fn filters_status(predicate: Predicate<'_>) -> bool {
+        if let Some((field, _, _)) = predicate.comparison() {
+            return field.text().eq_ignore_ascii_case("PublishStatus");
+        }
+        predicate.terms().any(filters_status)
+    }
+
+    let Some(category) = search
+        .children()
+        .filter(|c| c.kind() == "with_clause")
+        .find_map(|c| c.child("with_type")?.child("with_data_cat_expression"))
+    else {
+        return;
+    };
+    let Some(returning) = search.child("returning_clause").and_then(Syntax::clause) else {
+        return warn(
+            category,
+            "Add a RETURNING clause to this data category search.",
+        );
+    };
+    for result in returning.returning() {
+        let name = result.object.text();
+        let article = name.eq_ignore_ascii_case("KnowledgeArticleVersion")
+            || name
+                .as_bytes()
+                .last_chunk::<5>()
+                .is_some_and(|s| s.eq_ignore_ascii_case(b"__kav"));
+        if article
+            && !result
+                .clauses()
+                .filter_map(|c| c.predicate())
+                .any(filters_status)
+        {
+            warn(
+                result.object,
+                "Filter Knowledge articles by PublishStatus when searching by data category.",
+            );
+        }
     }
 }
 
