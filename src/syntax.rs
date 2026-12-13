@@ -280,17 +280,33 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
                 .named_children(&mut body.walk())
                 .filter(|c| !c.is_extra())
             {
+                if join && clause.kind() == "select_clause" {
+                    // A semi-join or anti-join projects one field without traversal.
+                    let mut cursor = clause.walk();
+                    let mut columns = clause.named_children(&mut cursor).filter(|c| !c.is_extra());
+                    let column = columns.next()?;
+                    let value = if column.kind() == "alias_expression" {
+                        column.child(0)?
+                    } else {
+                        column
+                    };
+                    if value.kind() != "field_identifier"
+                        || value.child(0)?.kind() == "dotted_identifier"
+                    {
+                        return Some((value, "Expected a single unqualified join field"));
+                    }
+                    if let Some(extra) = columns.next() {
+                        return Some((extra, "A join subquery selects only one field"));
+                    }
+                    continue;
+                }
                 if matches!(
                     clause.kind(),
                     "set_options_clause" | "all_rows_clause" | "for_update_clause"
                 ) || join
                     && !matches!(
                         clause.kind(),
-                        "select_clause"
-                            | "from_clause"
-                            | "using_clause"
-                            | "where_clause"
-                            | "with_clause"
+                        "from_clause" | "using_clause" | "where_clause" | "with_clause"
                     )
                 {
                     return Some((clause, "Clause is unavailable in this subquery"));

@@ -912,3 +912,46 @@ fn typeof_distinguishes_object_names_from_fields() {
         );
     }
 }
+
+#[test]
+fn soql_join_subqueries_select_one_unqualified_field() {
+    let polymorphic = "typeof What when Account then Name end";
+    stable(
+        "soql",
+        &[
+            (
+                &format!(
+                    "select {polymorphic} from Event where WhatId in (select /* key */ Id from Account)"
+                ),
+                "WHERE WhatId IN (SELECT /* key */ Id FROM Account)",
+            ),
+            (
+                &format!("select Id,(select {polymorphic} from Events) from Account"),
+                "TYPEOF What WHEN Account THEN Name END",
+            ),
+            (
+                "select Id from Account where Id not in (select AccountId keyField from Contact)",
+                "NOT IN (SELECT AccountId keyField FROM Contact)",
+            ),
+        ],
+    );
+    for op in ["in", "not in"] {
+        for projection in [
+            polymorphic,
+            "What.Id",
+            "WhatId, /* extra */ Id",
+            "count(Id) total",
+            "fields(all)",
+        ] {
+            let query =
+                format!("select Id from Account where Id {op} (select {projection} from Event)");
+            let embedded = format!("return [{query}];");
+            for (ext, src) in [("soql", &query), ("apex", &embedded)] {
+                assert!(
+                    format_text(src, ext, &Configuration::default()).is_err(),
+                    "{src}"
+                );
+            }
+        }
+    }
+}
