@@ -316,9 +316,10 @@ impl<'a> Declaration<'a> {
     }
     pub fn events(self) -> impl Iterator<Item = TriggerEvent<'a>> {
         self.syntax
-            .children()
-            .filter(|n| n.kind() == "trigger_event")
-            .filter_map(|n| n.children().find_map(Syntax::trigger_event))
+            .field("events")
+            .into_iter()
+            .flat_map(Syntax::children)
+            .filter_map(Syntax::trigger_event)
     }
     pub fn statements(self) -> impl Iterator<Item = Statement<'a>> {
         self.body()
