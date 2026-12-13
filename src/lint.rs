@@ -198,6 +198,14 @@ impl LintHandler<Configuration> for Apex {
                     });
                     continue;
                 }
+                "with_highlight" if enabled[5] && syntax::embedded_search(n) => {
+                    report(
+                        n.byte_range(),
+                        Some(5),
+                        Some("Salesforce documents WITH HIGHLIGHT for SOAP and REST. Verify support before using it in Apex.".into()),
+                    );
+                    continue;
+                }
                 "before_undelete" if enabled[5] => {
                     report(
                         n.byte_range(),

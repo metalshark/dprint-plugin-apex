@@ -161,7 +161,7 @@ fn direct_join_operand(left: Node, query: Node, text: &str) -> bool {
         .any(|alias| name.eq_ignore_ascii_case(&text[alias.byte_range()]))
 }
 
-fn embedded_search(node: Node) -> bool {
+pub(crate) fn embedded_search(node: Node) -> bool {
     std::iter::successors(node.parent(), Node::parent)
         .find(|p| p.kind() == "sosl_query_body")
         .and_then(|search| search.parent())
