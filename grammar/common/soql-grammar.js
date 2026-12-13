@@ -384,11 +384,11 @@ module.exports = {
       seq(
         field("function_name", alias(ci("DISTANCE"), $.identifier)),
         "(",
-        choice($.field_identifier, $.bound_apex_expression),
+        $.field_identifier,
         ",",
         $.geo_location_type,
         ",",
-        alias($.query_string, $.string_literal),
+        field("unit", alias($.query_string, $.string_literal)),
         ")",
       ),
       seq($._function_name, "(", $._value_expression, ")"),
