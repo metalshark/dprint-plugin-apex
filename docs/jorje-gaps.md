@@ -19,6 +19,8 @@ The [Salesforce operator table](https://developer.salesforce.com/docs/platform/a
 
 The operator table lists `<<`, `>>` and `>>>` without specifying where comments can appear. Jorje 68 accepts block and line comments between signs, including `a > /* A */ > /* B */ > b`. Rust keeps the entire operator as one token so the parser can distinguish a shift from a comparison before selecting precedence. The comments are preserved in the operator text and have no separate syntax nodes. Both parsers also accept comments in shift assignments, including `a > /* A */ >= b` and `a >> /* A */ = b`.
 
+The same rule applies to `<=` and `>=`. Jorje 68 and Rust accept `a < /* At Most */ = b` and a line comment followed by a newline before the equals sign. Both reject splitting `<>`, `!=`, `==`, `===` or `!==` with a comment. The guide lists operator spellings and precedence but leaves these comment boundaries unspecified.
+
 The [null coalescing guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-nullcoalescingoperator.html) describes left associativity, but one example illustrates right grouping. On the published expression `top ?? 100 - bottom ?? 0`, Jorje and the plugin both build `(top ?? (100 - bottom)) ?? 0`. The example puts the final coalescing operation inside the right operand. The parser follows the stated associativity. The formatter preserves explicit parentheses. This comparison examines syntax trees only.
 
 ## Initial findings at 3e56e31
@@ -55,7 +57,7 @@ Both parsers reject empty brackets after a size, including `new Integer[5][]` an
 
 * [Reserved Keywords](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-reserved-words.html) allows `with` as an identifier. Jorje accepts `enum E { with }` and the plugin rejects it. Conversely the plugin accepts `enum E { break }`, `return abstract;` and `return new class();`. The original [validator](../src/syntax.rs) missed those positions. The updated one checks enum constants. Keep qualified member names independent.
 * Jorje also accepts `return package;`, `return delete.class;` and `return super();`. The first two use documented reserved words. These acceptances alone do not justify broadening the grammar. Jorje represents `Package.Version.1.2.3` as a dotted variable, so its acceptance does not prove a new package-version literal form.
-* Jorje rejects labeled break and continue, `Integer x,y {get;set;}`, `Integer f()[] {}`, anonymous construction bodies and a comment between the parameter type and ellipsis in the tested variadic form. The plugin accepts them. Jorje accepts comments between the two signs in `return a > b >/*x*/> c;` where the plugin rejects them. These are parser differences pending language-level validation.
+* Jorje rejects labeled break and continue, `Integer x,y {get;set;}`, `Integer f()[] {}`, anonymous construction bodies and a comment between the parameter type and ellipsis in the tested variadic form. The plugin accepts them. These are parser differences pending language-level validation.
 
 ### 5. SOQL and SOSL
 

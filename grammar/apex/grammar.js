@@ -12,7 +12,9 @@ const apexName = ($) => choice($.identifier, alias(ci("FIND"), $.identifier));
 const blockComment = seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/");
 const lineComment = seq("//", /[^\r\n]*/);
 // A single token disambiguates shifts from lower-precedence comparisons.
-const shiftGap = repeat(choice(/\s/, blockComment, seq(lineComment, /[\r\n]/)));
+const operatorGap = repeat(choice(/\s/, blockComment, seq(lineComment, /[\r\n]/)));
+const compound = ([first, ...rest]) =>
+  token(seq(first, ...rest.flatMap((sign) => [operatorGap, sign])));
 
 const PREC = {
   // https://developer.salesforce.com/docs/atlas.en-us.apexcode.meta/apexcode/langCon_apex_expressions_operators_precedence.htm
@@ -168,9 +170,9 @@ module.exports = grammar({
                 "&=",
                 "|=",
                 "^=",
-                token(seq("<", shiftGap, "<", shiftGap, "=")),
-                token(seq(">", shiftGap, ">", shiftGap, "=")),
-                token(seq(">", shiftGap, ">", shiftGap, ">", shiftGap, "=")),
+                compound("<<="),
+                compound(">>="),
+                compound(">>>="),
               ),
               $.assignment_operator,
             ),
@@ -184,8 +186,8 @@ module.exports = grammar({
         ...[
           [">", PREC.REL],
           ["<", PREC.REL],
-          [alias(token(seq(">", /[\s\n]*/, "=")), ">="), PREC.REL],
-          [alias(token(seq("<", /[\s\n]*/, "=")), "<="), PREC.REL],
+          [alias(compound(">="), ">="), PREC.REL],
+          [alias(compound("<="), "<="), PREC.REL],
           ["==", PREC.REL],
           ["===", PREC.REL],
           ["!=", PREC.REL],
@@ -201,9 +203,9 @@ module.exports = grammar({
           ["&", PREC.BIT_AND],
           ["|", PREC.BIT_OR],
           ["^", PREC.BIT_XOR],
-          [alias(token(seq("<", shiftGap, "<")), "<<"), PREC.SHIFT],
-          [alias(token(seq(">", shiftGap, ">")), ">>"), PREC.SHIFT],
-          [alias(token(seq(">", shiftGap, ">", shiftGap, ">")), ">>>"), PREC.SHIFT],
+          [alias(compound("<<"), "<<"), PREC.SHIFT],
+          [alias(compound(">>"), ">>"), PREC.SHIFT],
+          [alias(compound(">>>"), ">>>"), PREC.SHIFT],
         ].map(([operator, precedence]) =>
           prec.left(
             precedence,

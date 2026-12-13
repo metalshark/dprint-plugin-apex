@@ -598,11 +598,13 @@ fn multiline_inline_tags_protect_only_their_own_contents() {
 }
 
 #[test]
-fn shift_comments_preserve_case_and_line_boundaries() {
+fn operator_comments_preserve_case_and_line_boundaries() {
     for op in ["< /* A */ < /* B */ =", ">> /* A */ =", "> // Keep\n>>="] {
         check(&format!("a{op}b;"), "apex", &format!("a {op} b;\n"));
     }
     for op in [
+        "</* At Most */=",
+        "> // At Least\n=",
         "</* Left */<",
         "> /* Right */ >",
         "> /* A */ > /* B */ >",
@@ -624,4 +626,21 @@ fn shift_comments_preserve_case_and_line_boundaries() {
         "apex",
         "return a < /* Comparison */ b;\n",
     );
+}
+
+#[test]
+fn equality_operators_cannot_be_split_by_comments() {
+    for op in [
+        "< /* A */ >",
+        "! /* A */ =",
+        "= /* A */ =",
+        "== /* A */ =",
+        "!= /* A */ =",
+    ] {
+        let src = format!("return a {op} b;");
+        assert!(
+            format_text(&src, "apex", &Configuration::default()).is_err(),
+            "{src}"
+        );
+    }
 }
