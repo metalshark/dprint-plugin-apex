@@ -1,0 +1,102 @@
+# Apex and Jorje gap review
+
+13 December 2026 · [Plugin 3e56e31](https://github.com/metalshark/dprint-plugin-apex/commit/3e56e311948857029f9a08164d7be12ec8751026) · [Salesforce Jorje 68.0](jorje.md)
+
+The pinned JAR matched the installed Salesforce Apex extension 68.18.1 byte for byte. The comparison used the new query parser, named mode for classes and triggers, anonymous mode for scripts and direct entry points for standalone queries. It ran locally without an org. Jorje acceptance establishes parser behavior only. The official guides below distinguish documented language features from incidental parser behavior.
+
+## Changes verified after the initial review
+
+* The grammar now separates the receiver, member name and argument list of a runAs block. The validator requires the exact compound spelling for the statement. The formatter keeps a space before the dot in `System .runAs(u)`, leaving Jorje in ordinary member access. Longer names such as `System.runAsUser` stay intact.
+* Ordinary strings now accept the documented `\s` escape and Jorje's uppercase variant. The separate query string rule is unchanged.
+* Enum constants now use the existing declaration-name check. The grammar also accepts `with`, `without`, `inherited` and `transient` in that position without treating them as incomplete modifiers.
+* The [ApexDoc review](apexdoc-review.md) covers comment rendering, the published examples and Jorje extraction differences.
+
+All 38 former post-format failures now parse in Jorje. All 85 former refusals now format stably, including 42 inputs Jorje rejected before formatting. The two remaining Jorje-only boundary cases have comments between the signs of a shift. The 530 external fixtures retained the same classification, including four internal Jorje errors.
+
+## Where the operator references disagree
+
+The [Salesforce operator table](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-expressions-operators-precedence.html) places relational comparisons above equality. For `a == b < c`, the table implies `a == (b < c)`. Jorje and the current plugin both parse `(a == b) < c`. See the [earlier operator investigation](jorje.md) for the affected pairs.
+
+The [null coalescing guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-nullcoalescingoperator.html) describes left associativity, but one example illustrates right grouping. On the published expression `top ?? 100 - bottom ?? 0`, Jorje and the plugin both build `(top ?? (100 - bottom)) ?? 0`. The example puts the final coalescing operation inside the right operand. The parser follows the stated associativity. The formatter preserves explicit parentheses. This comparison examines syntax trees only.
+
+## Initial findings at 3e56e31
+
+### 1. Formatting can turn ordinary member access into the special runAs token
+
+The original [formatter](../src/format.rs) removes spaces around a dot. The original [grammar](../grammar/apex/grammar.js#L516) recognized a compound runAs token in statement context. In expression context the plugin accepts both spellings as member access. Jorje reads the spaced input below as a method call and rejects the compact output.
+
+```apex
+// Input accepted by both parsers
+return System . runAs(u);
+// Output rejected by Jorje
+return System.runAs(u);
+```
+
+All 38 observed post-format failures were variations of this collision, including member reads, assignments, case variants and class methods. These are repeated manifestations of one problem. The plugin's own tree comparison misses it. In statement context it instead refused 85 inputs, 43 of which Jorje accepted. The plugin also rejects longer statement names such as `System.runAsUser(u);` that Jorje tokenizes as normal calls.
+
+Salesforce's [Using the runAs Method](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-testing-tools-runas.html) describes test blocks. The [System Class reference](https://developer.salesforce.com/docs/platform/apex-ref/references/apex-ref/apex-methods-system-system.html) lists user and version overloads returning Void. The documented test-block control passed. The example above tests lexical preservation, with no claim that returning a Void result compiles. Preserve a separator in ambiguous member access and require an exact name boundary for the special statement. Test both forms through Jorje after formatting.
+
+### 2. Array creation and indexing have different trees
+
+Both parsers accept `new Integer[2][3]`. Jorje builds an ArrayExpr around a NewExpr with size 2 and uses 3 as the index. The [grammar](../grammar/apex/grammar.js#L287) consumes both brackets as allocation sizes. Consequently [array_dimensions()](../src/ast.rs#L416) reports two sizes and [indexed()](../src/ast.rs#L409) misses the outer expression. The same problem occurs with calls and arithmetic inside the brackets. A third sized pair adds a second index in Jorje.
+
+The [Lists guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-collections-lists.html) describes array notation for one-dimensional lists and nesting collections for multiple dimensions. Jorje rejects `new Integer[5][]` and `new Integer[5][][]`, including forms used by the original README and [AST test](../tests/ast.rs). It accepts `new Integer[][]{1,2}` as a list literal with an array element type. Separate sized creation, postfix indexing and empty brackets on types. Keep the literal case covered.
+
+### 3. Escapes and numeric boundaries
+
+* The [Primitive Data Types guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-primitives.html) lists `\s` for a space. Jorje accepts `String s='a\sb';` in scripts and classes. The original [ordinary string rule](../grammar/apex/grammar.js) rejected it. Both accepted the multiline control. Jorje also accepts uppercase `\S`, which the guide does not establish.
+* The plugin accepts `2147483648` and `9223372036854775808L` beyond the documented signed bounds. Jorje rejects both. It also rejects the directly written negative minima even though the guide includes those values in the types' ranges. Distinguish literal token validation from the value after unary negation.
+* The [SOQL escape table](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-soql-select-quotedstringescapes.html) limits escaped percent and underscore to LIKE. Both parsers also accepted them with equality. Jorje accepted additional escapes such as `\q` that the table excludes. The Apex guide includes `\s` while the SOQL table omits it. Keep the two contexts separate.
+
+### 4. Identifiers, statements and type positions
+
+* [Reserved Keywords](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-reserved-words.html) allows `with` as an identifier. Jorje accepts `enum E { with }` and the plugin rejects it. Conversely the plugin accepts `enum E { break }`, `return abstract;` and `return new class();`. The original [validator](../src/syntax.rs) missed those positions. The updated one checks enum constants. Keep qualified member names independent.
+* Jorje also accepts `return package;`, `return delete.class;` and `return super();`. The first two use documented reserved words. These acceptances alone do not justify broadening the grammar. Jorje represents `Package.Version.1.2.3` as a dotted variable, so its acceptance does not prove a new package-version literal form.
+* Jorje rejects labeled break and continue, `Integer x,y {get;set;}`, `Integer f()[] {}`, anonymous construction bodies and a comment between the parameter type and ellipsis in the tested variadic form. The plugin accepts them. Jorje accepts comments between the two signs in `return a > b >/*x*/> c;` where the plugin rejects them. These are parser differences pending language-level validation.
+
+### 5. SOQL and SOSL
+
+* Jorje accepts trailing source aliases `group`, `order`, `offset` and `all` that the plugin treats as clause starts. Conversely the plugin permits `bind`, `includes`, `excludes` and `java` in some alias and field positions rejected by Jorje. Test lookahead alongside real clauses.
+* The [query grammar](../grammar/common/soql-grammar.js#L479) limits years to 1000–4999. Jorje accepted 0001, 0100, 0999, 5000 and 9999 as dates and datetimes. For time-only values Jorje accepted four fractional digits and the plugin rejected them. For datetimes the plugin also accepted one, two and nine digits that Jorje rejected. The [date format guide](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-soql-select-dateformats.html) does not settle all of these limits. Confirm service behavior before broadening them.
+* All 30 standalone SOSL Jorje-only results in the expanded suite involve generic WITH arguments, repeated in embedded form. Salesforce describes [SNIPPET](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-sosl-with-snippet.html) with target_length, [SPELL_CORRECTION](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-sosl-with-spell-correction.html) with a boolean and [PricebookId](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-sosl-with-pricebook-id.html) with a single ID. Jorje accepting `WITH PricebookId=false` is weak evidence for changing the plugin. Its [HIGHLIGHT reference](https://developer.salesforce.com/docs/platform/salesforce-soql-sosl/guide/sforce-api-calls-sosl-with-highlight.html) lists SOAP and REST support. Track API availability separately from parsing.
+* The earlier qualified stubs, comment-only class files, brace-delimited searches and Data 360 option lists remain separate compatibility choices. No new discrepancy appeared in the generated clause-order, subquery, DML or complex-bind combinations tested here.
+
+### 6. ApexDoc
+
+See the [ApexDoc fixture comparison](apexdoc-review.md) for the annotation extraction conflict and formatting results.
+
+A side-by-side inspection of 25 comments confirmed differences in representation. Jorje retained target and label in link text, flattened paragraphs, kept the last repeated return or custom value, treated `@exception` and `@see` as custom tags, and extracted a tag-like line inside a multiline code example. Rust kept repeated tags, source ranges, paragraphs and example boundaries, displayed link labels and treated `@exception` as a throws alias. The [official tag guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/apex-doc-format.html) defines `@see`, `@throws`, overloaded member references and code examples. Preserve structured source information. Jorje display strings are unsuitable as a lossless serialization oracle.
+
+## Measurements
+
+Each row counts test executions. Direct and bracketed queries count separately. Mutations, snapshots and stubs repeat similar inputs. These deliberately adversarial counts do not estimate production failure rates. Refusals and regressions have their own columns and are excluded from the acceptance columns.
+
+| Suite | Cases | Both accepted and stable | Both rejected | Jorje only | Plugin only | Format refused | Jorje rejected output | Inconclusive |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Previous suites](jorje-review.md) rerun | 10,985 | 9,729 | 647 | 0 | 600 | 0 | 0 | 9 |
+| Expanded contexts, baseline | 5,067 | 3,119 | 1,429 | 192 | 327 | 0 | 0 | 0 |
+| Token boundaries, baseline | 2,169 | 1,246 | 461 | 18 | 321 | 85 | 38 | 0 |
+| Expanded contexts, updated | 5,067 | 3,127 | 1,481 | 184 | 275 | 0 | 0 | 0 |
+| Token boundaries, updated | 2,169 | 1,343 | 479 | 2 | 345 | 0 | 0 | 0 |
+
+No output changed on the second pass. The nine inconclusive results were Jorje internal errors in five synthetic cases and four annotation fixtures. The earlier 10,907-case replay measured changes against a saved baseline. It did not check these new boundaries.
+
+All 484 binary operator pairs matched. A separate local check recursively compared the parenthesization of all 10,648 four-operand expressions over the same 22 operators. All matched. This checks binary grouping only. The array discrepancy illustrates why successful parsing and grouping do not establish full AST equivalence.
+
+## Reproduction
+
+Run the [previous commands](jorje-review.md#measurements-and-reproducibility) and the [fixture and original probe commands](jorje.md#reproduce), then run the two new opt-in suites. Redirect stdout for JSON Lines results. The driver flags refusals, instability, internal errors and post-format failures. It reports one-sided acceptances without making them fatal.
+
+```sh
+python3 -B scripts/jorje/compare.py --review expanded > target/expanded.jsonl
+python3 -B scripts/jorje/compare.py --review boundaries > target/boundaries.jsonl
+```
+
+After the comparison tool builds its local adapters, inspect the two trees directly on macOS or Linux.
+
+```sh
+printf '%s\n' '["apex","return new Integer[2][3];"]' | java -DshowTree=true -cp target/jorje:target/jorje/jorje.jar JorjeProbe
+cargo run --locked --example tree -- 'return new Integer[2][3];' apex
+```
+
+The extra four-operand and Salesforce documentation checks were exploratory local runs. The two checked-in generators cover syntax, reparse and stability. No Java code is loaded by the normal plugin build or runtime.

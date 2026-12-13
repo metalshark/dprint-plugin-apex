@@ -533,3 +533,47 @@ fn reject_invalid_contexts() {
         )],
     );
 }
+
+#[test]
+fn system_run_as_has_an_exact_statement_boundary() {
+    stable(
+        "apex",
+        &[
+            ("system.RUNAS(u){foo();}", "System.runAs(u) {"),
+            ("return System . runAs(u);", "return System .runAs(u);"),
+            ("Object x=SYSTEM .RUNAS;", "Object x = SYSTEM .RUNAS;"),
+            ("System . runAsUser(u);", "System.runAsUser(u);"),
+            ("System.runAs__c(u);", "System.runAs__c(u);"),
+            ("other.runAs(u);", "other.runAs(u);"),
+        ],
+    );
+    for invalid in [
+        "System.runAs(u);",
+        "other.runAs(u){}",
+        "System . runAs(u){}",
+        "return System.runAs(u);",
+    ] {
+        assert!(
+            format_text(invalid, "apex", &Configuration::default()).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn contextual_enum_constants_and_apex_space_escape() {
+    stable(
+        "cls",
+        &[("enum E {With, without, inherited, transient}", "With,")],
+    );
+    stable(
+        "apex",
+        &[
+            (r"String s='a\sb';", r"'a\sb'"),
+            ("obj.break();", "obj.break();"),
+        ],
+    );
+    for (ext, source) in [("cls", "enum E { break }"), ("apex", r"String s='a\qb';")] {
+        assert!(format_text(source, ext, &Configuration::default()).is_err());
+    }
+}

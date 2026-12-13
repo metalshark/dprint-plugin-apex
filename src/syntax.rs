@@ -124,7 +124,29 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
     let raw = |node: Node| &text[node.byte_range()];
     let field = |key| n.child_by_field_name(key);
     match n.kind() {
+        "method_invocation" | "field_access"
+            if raw(n)
+                .as_bytes()
+                .get(..7)
+                .is_some_and(|s| s.eq_ignore_ascii_case(b"System.")) =>
+        {
+            let name = field(if n.kind() == "field_access" {
+                "field"
+            } else {
+                "name"
+            })?;
+            if raw(name).eq_ignore_ascii_case("runAs") && name.start_byte() == n.start_byte() + 7 {
+                return Some((name, "System.runAs requires a statement block"));
+            }
+        }
+        "run_as_statement" => {
+            let name = field("name")?;
+            if !text[n.start_byte()..name.end_byte()].eq_ignore_ascii_case("System.runAs") {
+                return Some((name, "Expected System.runAs before a block"));
+            }
+        }
         "class_declaration"
+        | "enum_constant"
         | "interface_declaration"
         | "enum_declaration"
         | "trigger_declaration"
