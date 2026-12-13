@@ -413,7 +413,20 @@ module.exports = grammar({
         ),
       ),
 
-    when_sobject_type: ($) => seq($._unannotated_type, $.identifier),
+    when_sobject_type: ($) =>
+      seq(
+        field("type", $._unannotated_type),
+        // Query keywords can win tokenization after an unqualified type.
+        field(
+          "name",
+          choice(
+            $.identifier,
+            ...["set", "with", "bind", "returning"].map((word) =>
+              alias(ci(word), $.identifier),
+            ),
+          ),
+        ),
+      ),
 
     // Statements
 

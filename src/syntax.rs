@@ -305,6 +305,7 @@ fn context_error<'a>(
         | "enum_declaration"
         | "trigger_declaration"
         | "method_declaration"
+        | "when_sobject_type"
         | "formal_parameter"
         | "variable_declarator"
         | "enhanced_for_statement" => {

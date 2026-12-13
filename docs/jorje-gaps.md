@@ -6,6 +6,8 @@ The pinned JAR matched the installed Salesforce Apex extension 68.18.1 byte for 
 
 ## Changes verified after the initial review
 
+* In [sObject switch patterns](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-switch.html), Jorje accepts `set`, `with`, `bind` and `returning` as variable names after both `Account` and `Schema.Account`. The plugin previously rejected them after the simple type and allowed reserved bindings such as `class`. Explicit type and name fields now give the AST and declaration validator the same binding. Both parsers agreed on all 1,176 probes, including comments between the type and name.
+
 * The [switch guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-switch.html) requires unique values and case-sensitive string matching. Jorje parsed 56 duplicate cases across lists and branches. The plugin rejects all 56 and preserves 48 controls. It compares integer magnitudes with their signs, folds enum identifier case and compares ordinary string values after decoding escapes. Jorje gives 'A' and '\u0041' the same AST value yet accepts both labels together. Of 168 additional escape probes, the plugin rejects 120 duplicates and preserves 48 distinct controls. Multiline literals and strings containing unpaired surrogates use exact spelling. This check does not resolve sObject types.
 * Salesforce requires [when else](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-switch.html) to appear last. Jorje parsed all 60 misplaced or repeated defaults in class and anonymous Apex probes. The plugin rejects them and accepts all 36 controls with a final default, including nested switches and comments between branches.
 
