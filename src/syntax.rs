@@ -121,6 +121,34 @@ fn reserved(name: &str, query: bool) -> bool {
     }
 }
 
+// A source alias may qualify a direct join field without traversing a relationship.
+fn direct_join_operand(left: Node, text: &str) -> bool {
+    if left.kind() != "field_identifier" {
+        return false;
+    }
+    let Some(path) = left.child(0).filter(|n| n.kind() == "dotted_identifier") else {
+        return true;
+    };
+    let mut cursor = path.walk();
+    let mut parts = path.named_children(&mut cursor).filter(|n| !n.is_extra());
+    let Some(prefix) = parts.next() else {
+        return false;
+    };
+    if parts.count() != 1 {
+        return false;
+    }
+    let Some(from) = std::iter::successors(left.parent(), Node::parent)
+        .find(|n| matches!(n.kind(), "soql_query_body" | "sosl_query_body"))
+        .and_then(|query| query.child_by_field_name("from_clause"))
+    else {
+        return false;
+    };
+    let name = &text[prefix.byte_range()];
+    from.named_children(&mut from.walk())
+        .filter_map(|source| source.child_by_field_name("alias"))
+        .any(|alias| name.eq_ignore_ascii_case(&text[alias.byte_range()]))
+}
+
 fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)> {
     let raw = |node: Node| &text[node.byte_range()];
     let field = |key| n.child_by_field_name(key);
@@ -272,7 +300,14 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
             }
         }
         "subquery" => {
-            let join = n.parent()?.kind() == "comparison_expression";
+            let parent = n.parent()?;
+            let join = parent.kind() == "comparison_expression";
+            if join {
+                let left = parent.child(0)?;
+                if !direct_join_operand(left, text) {
+                    return Some((left, "Expected a direct field on the left of a join"));
+                }
+            }
             let body = n
                 .named_children(&mut n.walk())
                 .find(|c| c.kind() == "soql_query_body")?;
