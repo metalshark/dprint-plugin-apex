@@ -449,7 +449,7 @@ fn extended_query_syntax() {
         "sosl",
         &[
             (
-                "find 'Ada' in custom fields returning ns.Account(Id) with PricebookId=null",
+                "find 'Ada' in email fields returning ns.Account(Id) with PricebookId=null",
                 "RETURNING ns.Account(Id)",
             ),
             (
@@ -1093,6 +1093,28 @@ fn soql_locking_excludes_ordering_in_the_same_query() {
         assert!(
             err.contains("ORDER BY is unavailable with FOR UPDATE"),
             "{err}"
+        );
+    }
+}
+
+#[test]
+fn sosl_search_groups_are_contextual() {
+    for group in ["all", "email", "name", "phone", "sidebar"] {
+        let src =
+            format!("find {{Ada}} in {group} /* scope */ fields returning Contact(Name,Phone)");
+        stable(
+            "sosl",
+            &[(
+                &src,
+                &format!("IN {} /* scope */ FIELDS", group.to_uppercase()),
+            )],
+        );
+    }
+    for group in ["custom", "names", "address"] {
+        let src = format!("return [find :term in {group} fields];");
+        assert!(
+            format_text(&src, "apex", &Configuration::default()).is_err(),
+            "{src}"
         );
     }
 }
