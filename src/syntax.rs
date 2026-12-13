@@ -280,6 +280,10 @@ fn context_error<'a>(
                 return Some((n, "Parenthesize instanceof when combining comparisons"));
             }
         }
+        "for_update_clause" => {
+            let order = n.parent()?.child_by_field_name("order_by_clause")?;
+            return Some((order, "ORDER BY is unavailable with FOR UPDATE"));
+        }
         "count_expression" => {
             if !raw(field("function_name")?).eq_ignore_ascii_case("count") {
                 return Some((n, "Only COUNT accepts an empty argument list"));
