@@ -614,3 +614,29 @@ fn apex_integer_bounds_apply_before_unary_negation() {
         assert!(error.contains(message), "{src}: {error}");
     }
 }
+
+#[test]
+fn soql_date_and_datetime_years() {
+    for year in [
+        "0001", "0099", "0100", "0999", "1000", "4999", "5000", "9999",
+    ] {
+        for suffix in ["", "T00:00:00Z"] {
+            let value = format!("{year}-01-01{suffix}");
+            let query = format!("select Id from A where D={value}");
+            stable("soql", &[(&query, &value)]);
+            stable("apex", &[(&format!("return [{query}];"), &value)]);
+        }
+    }
+    for year in ["000", "0000", "10000"] {
+        for suffix in ["", "T00:00:00Z"] {
+            let query = format!("select Id from A where D={year}-01-01{suffix}");
+            let embedded = format!("return [{query}];");
+            for (ext, src) in [("soql", &query), ("apex", &embedded)] {
+                assert!(
+                    format_text(src, ext, &Configuration::default()).is_err(),
+                    "{src}"
+                );
+            }
+        }
+    }
+}
