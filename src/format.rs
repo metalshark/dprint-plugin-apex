@@ -396,22 +396,30 @@ impl<'tree> Printer<'_, 'tree> {
                 parents.push(current.kind());
                 continue;
             }
-            // Neither token can fit on one line, even inside a nested bind.
-            if matches!(current.kind(), "line_comment" | "multi_line_string_literal") {
+            let kind = current.kind();
+            let raw = &self.text[current.byte_range()];
+            // ApexDoc may expand during printing. Avoid formatting it here just
+            // to predict its width.
+            if matches!(kind, "line_comment" | "multi_line_string_literal")
+                || kind == "block_comment" && self.config.format_apex_doc && raw.starts_with("/**")
+            {
                 return None;
             }
-            let len = self.text[current.byte_range()]
-                .chars()
-                .take(remaining.saturating_add(1))
-                .count();
-            if len > remaining {
+            let len = raw.chars().take(remaining.saturating_add(1)).count();
+            if len > remaining || kind == "block_comment" && raw.contains(['\r', '\n']) {
                 return None;
             }
             remaining -= len;
             loop {
                 let previous = cursor.node();
                 if cursor.goto_next_sibling() {
-                    if !tight(parents.last().unwrap(), previous, cursor.node(), self.text) {
+                    let next = cursor.node();
+                    if (previous.is_extra() || next.is_extra())
+                        && self.text[previous.end_byte()..next.start_byte()].contains(['\r', '\n'])
+                    {
+                        return None;
+                    }
+                    if !tight(parents.last().unwrap(), previous, next, self.text) {
                         if remaining == 0 {
                             return None;
                         }
