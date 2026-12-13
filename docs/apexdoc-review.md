@@ -26,6 +26,10 @@ Jorje 68 keeps internal spaces and tabs in group names. Formatting previously co
 
 Jorje 68 preserves both entries for repeated `@param a` and for `@param a` followed by `@param A`. The linter matches names case-insensitively and reports the second occurrence. It now walks parameters directly until a mismatch requires a lookup table. In a local debug build, counting Rust allocator requests for a 32-parameter method with ordered tags showed four fewer allocations and 1,440 fewer bytes requested per lint call. Reversed tags required the same allocation count as before. This measures allocation traffic, not execution time or peak memory.
 
+## Comments in argument lists
+
+[Salesforce supports both comment forms](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-expressions-comments.html). In a list, a newline in or beside a block comment now forces a break. With ApexDoc formatting enabled, the printer also breaks lists around compact documentation comments because their tags can expand. This avoids a second formatting pass to measure them. Jorje accepted all 56 formatted probes across calls, declarations, collections, triggers and binds.
+
 ## Formatting an embedded example
 
 [Multiline Apex strings](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-primitives.html) allow unescaped apostrophes. The inline scanner now tracks the opening delimiter so a brace following `don't` stays inside the string. This corrected 12 truncated or unclosed examples in 48 probes covering braces, apparent comments, link text and three line endings. Jorje 68 ended an inline example at the literal closing brace in `don't }`, leaving the real closing brace in the description. Separately, its standalone Apex parser accepted 32 snippets using LF or CRLF and reported internal errors on the 16 CR-only inputs.

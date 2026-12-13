@@ -823,3 +823,30 @@ fn multiline_strings_force_list_breaks_without_reindenting_the_literal() {
         "return [\n  FIND :f(\n    '''\nhello\n''',\n    b\n  )\n  RETURNING Account(Id)\n];\n",
     );
 }
+
+#[test]
+fn list_width_accounts_for_breaks_in_and_around_comments() {
+    check(
+        "run(a, /* note */ b,c);",
+        "apex",
+        "run(a, /* note */ b, c);\n",
+    );
+    for src in ["run(a,\n/* note */ b,c);", "run(a,\r/* note */ b,c);"] {
+        check(src, "apex", "run(\n  a,\n  /* note */ b,\n  c\n);\n");
+    }
+    check(
+        "run(a, /* note */\nb,c);",
+        "apex",
+        "run(\n  a,\n  /* note */\n  b,\n  c\n);\n",
+    );
+    check(
+        "run(a, /* first\n  second */ b,c);",
+        "apex",
+        "run(\n  a,\n  /* first\n  second */ b,\n  c\n);\n",
+    );
+    check(
+        "run(a, /** @author A @since 1 */ b,c);",
+        "apex",
+        "run(\n  a,\n  /**\n   * @author A\n   * @since 1\n   */ b,\n  c\n);\n",
+    );
+}
