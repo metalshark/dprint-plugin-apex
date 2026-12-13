@@ -1033,3 +1033,15 @@ fn soql_joins_observe_their_own_where_scope() {
         assert!(error.contains("Joins"), "{query}: {error}");
     }
 }
+
+#[test]
+fn soql_join_limit_is_local_to_each_where() {
+    let query = "select Id from Account where Id in (select AccountId from Contact)
+        and Name=:f([select Id from Contact where Id in (select ContactId from Case)
+            and Id not in (select ContactId from Asset)])
+        and (Id in :ids and Id not in (select AccountId from Opportunity))";
+    stable("soql", &[(query, "SELECT AccountId FROM Opportunity")]);
+    let third = format!("{query} and Id in (select AccountId from Contract)");
+    let error = format_text(&third, "soql", &Configuration::default()).unwrap_err();
+    assert!(error.contains("two joins"), "{error}");
+}
