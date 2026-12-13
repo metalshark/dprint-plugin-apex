@@ -507,3 +507,20 @@ fn continued_apexdoc_subjects_survive_narrow_widths() {
         assert_eq!(format_text(src, "apex", &cfg).unwrap(), expected);
     }
 }
+
+#[test]
+fn wrapping_does_not_promote_apex_annotations_to_doc_tags() {
+    let src = "/**\n * @param key Passed to an @AuraEnabled method for lookup.\n * @return An @IsTest helper.\n */";
+    for width in 12..=60 {
+        let cfg = Configuration {
+            line_width: width,
+            ..Default::default()
+        };
+        let formatted = format_text(src, "apex", &cfg).unwrap();
+        let doc = dprint_plugin_apex::apexdoc::ApexDoc::parse(&formatted).unwrap();
+        assert_eq!(doc.tags.len(), 2, "{formatted}");
+        assert!(doc.tags[0].description.contains("@AuraEnabled"));
+        assert!(doc.tags[1].description.contains("@IsTest"));
+        assert_eq!(format_text(&formatted, "apex", &cfg).unwrap(), formatted);
+    }
+}
