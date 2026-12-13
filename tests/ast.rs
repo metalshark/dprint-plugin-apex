@@ -1102,3 +1102,23 @@ fn with_bind_skips_list_members_and_literals() {
         assert_eq!(clause.bind().map(Syntax::text), expected, "{query}");
     }
 }
+
+#[test]
+fn switch_pattern_bindings_follow_apex_declaration_rules() {
+    for ty in ["Account", "Schema.Account"] {
+        for binding in ["set", "WITH", "bind", "returning", "class", "select"] {
+            let source = format!("switch on x {{ when {ty} /* bind */ {binding} {{}} }}");
+            let parsed = Ast::parse(&source, "apex");
+            if matches!(binding, "class" | "select") {
+                assert!(parsed.is_err(), "{source}");
+                continue;
+            }
+            let ast = parsed.unwrap();
+            let case = ast.statements().next().unwrap().cases().next().unwrap();
+            let CaseLabel::Pattern { ty: pattern, name } = case.label else {
+                panic!("{source}");
+            };
+            assert_eq!((pattern.syntax.text(), name.text()), (ty, binding));
+        }
+    }
+}

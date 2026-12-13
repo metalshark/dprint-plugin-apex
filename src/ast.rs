@@ -579,8 +579,8 @@ impl<'a> Statement<'a> {
                 let label = rule.child("switch_label")?;
                 let label = if let Some(p) = label.child("when_sobject_type") {
                     CaseLabel::Pattern {
-                        ty: p.children().find_map(Syntax::type_ref)?,
-                        name: p.child("identifier")?,
+                        ty: p.field("type")?.type_ref()?,
+                        name: p.field("name")?,
                     }
                 } else if label.children().next().is_none() {
                     CaseLabel::Else
