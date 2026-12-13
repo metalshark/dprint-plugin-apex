@@ -477,3 +477,33 @@ fn apexdoc_imo_examples_and_object_suffixes() {
         "myPkg.account__C value;\nns__custom__c row;\na.field__C = 'account__C';\n",
     );
 }
+
+#[test]
+fn continued_apexdoc_subjects_survive_narrow_widths() {
+    let cfg = Configuration {
+        line_width: 28,
+        ..Default::default()
+    };
+    let input = "/**
+ * @See
+ *
+ * Api#lookup(String, Integer, Boolean)
+ * @Group
+ * Customer Account Query Helpers
+ * Additional details about the helpers.
+ */
+";
+    let expected = "/**
+ * @see
+ *
+ * Api#lookup(String, Integer, Boolean)
+ * @group
+ * Customer Account Query Helpers
+ * Additional details about
+ * the helpers.
+ */
+";
+    for src in [input, expected] {
+        assert_eq!(format_text(src, "apex", &cfg).unwrap(), expected);
+    }
+}
