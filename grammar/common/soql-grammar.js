@@ -120,7 +120,7 @@ module.exports = {
       choice(
         $.using_scope_clause,
         $.using_lookup_clause,
-        $.using_listview_clause,
+        field("list_view", $.using_listview_clause),
         seq(
           $.identifier,
           choice(

@@ -1202,3 +1202,18 @@ fn sosl_network_and_pricebook_filters_use_quoted_ids() {
         }
     }
 }
+
+#[test]
+fn sosl_list_view_limit_is_per_search() {
+    let account = "Account(Id using ListView=Recent)";
+    let contact = "Contact(Id using /* view */ ListView(id=My_Contacts))";
+    let separate = format!(
+        "Object a=[find :term returning {account}]; Object b=[find :term returning {contact}];"
+    );
+    stable("apex", &[(&separate, "LISTVIEW(ID = My_Contacts)")]);
+    let single = format!("find {{Ada}} returning Lead, {account}, Contact(Id)");
+    stable("sosl", &[(&single, "USING LISTVIEW = Recent")]);
+    let both = format!("find {{Ada}} returning {account}, Lead, {contact}");
+    let error = format_text(&both, "sosl", &Configuration::default()).unwrap_err();
+    assert!(error.contains("Only one list view"), "{error}");
+}

@@ -427,6 +427,17 @@ fn context_error<'a>(
                 return Some((next, "Expected a parenthesized value list"));
             }
         }
+        "returning_clause" if n.named_child_count() > 1 => {
+            let second = n
+                .named_children(&mut n.walk())
+                .filter_map(|object| {
+                    object
+                        .child_by_field_name("using_clause")?
+                        .child_by_field_name("list_view")
+                })
+                .nth(1)?;
+            return Some((second, "Only one list view is allowed per SOSL search"));
+        }
         "with_snippet_expression" => {
             let length = field("length")?;
             if raw(length).starts_with('-') && embedded_search(n) {

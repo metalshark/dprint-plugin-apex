@@ -49,7 +49,7 @@ module.exports = {
         seq(
           "(",
           $.selected_fields,
-          optional($.using_clause),
+          optional(field("using_clause", $.using_clause)),
           optional($.where_clause),
           optional($.order_by_clause),
           optional($._paging),
