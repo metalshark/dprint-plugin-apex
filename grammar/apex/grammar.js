@@ -477,8 +477,10 @@ module.exports = grammar({
       seq(
         ci("try"),
         field("body", $.block),
-        repeat($.catch_clause),
-        optional($.finally_clause),
+        choice(
+          seq(repeat1($.catch_clause), optional($.finally_clause)),
+          $.finally_clause,
+        ),
       ),
 
     catch_clause: ($) =>
