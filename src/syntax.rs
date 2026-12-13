@@ -299,6 +299,12 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
                 _ => {}
             }
         }
+        "calculated_field" => {
+            let op = next_operand_or_operator()?;
+            if op.kind() != "value_comparison_operator" || raw(op).eq_ignore_ascii_case("LIKE") {
+                return Some((op, "Expected a scalar comparison after field arithmetic"));
+            }
+        }
         "subquery" => {
             let parent = n.parent()?;
             let join = parent.kind() == "comparison_expression";
