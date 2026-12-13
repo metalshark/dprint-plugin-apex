@@ -1247,3 +1247,20 @@ fn sosl_returning_objects_are_distinct_per_search() {
         )],
     );
 }
+
+#[test]
+fn apex_switch_default_must_be_last() {
+    for label in ["1", "Account a", "else"] {
+        let source =
+            format!("switch on x {{ when /* default */ ELSE {{}} // next\n when {label} {{}} }}");
+        let error = format_text(&source, "apex", &Configuration::default()).unwrap_err();
+        assert!(error.to_string().contains("when else must be"), "{error}");
+    }
+    stable(
+        "apex",
+        &[(
+            "switch on x { when 1 { switch on y { when else {} } } when else {} /* end */ }",
+            "switch on y {",
+        )],
+    );
+}

@@ -175,7 +175,7 @@ fn context_error<'a>(
 ) -> Option<(Node<'a>, &'static str)> {
     let raw = |node: Node| &text[node.byte_range()];
     let field = |key| n.child_by_field_name(key);
-    let next_operand_or_operator = || {
+    let next_non_extra_sibling = || {
         let mut next = n.next_named_sibling()?;
         while next.is_extra() {
             next = next.next_named_sibling()?;
@@ -275,6 +275,14 @@ fn context_error<'a>(
                 return Some((name, "Reserved query identifier"));
             }
         }
+        "switch_rule" => {
+            let label = n.child(0)?;
+            if label.child(label.child_count() - 1)?.kind() == "else"
+                && next_non_extra_sibling().is_some()
+            {
+                return Some((label, "Apex when else must be the last switch branch"));
+            }
+        }
         "accessor_list" => {
             let mut seen = [false; 2];
             for child in n.named_children(&mut n.walk()).filter(|c| !c.is_extra()) {
@@ -331,7 +339,7 @@ fn context_error<'a>(
                     return Some((n, "DISTANCE is unavailable in GROUP BY"));
                 }
                 "comparison_expression" => {
-                    let op = next_operand_or_operator()?;
+                    let op = next_non_extra_sibling()?;
                     if !matches!(raw(op), "<" | ">") {
                         return Some((op, "DISTANCE requires < or >"));
                     }
@@ -340,7 +348,7 @@ fn context_error<'a>(
             }
         }
         "calculated_field" => {
-            let op = next_operand_or_operator()?;
+            let op = next_non_extra_sibling()?;
             if op.kind() != "value_comparison_operator" || raw(op).eq_ignore_ascii_case("LIKE") {
                 return Some((op, "Expected a scalar comparison after field arithmetic"));
             }
@@ -426,7 +434,7 @@ fn context_error<'a>(
             }
         }
         "set_comparison_operator" if matches!(n.child(0)?.kind(), "INCLUDES" | "EXCLUDES") => {
-            let next = next_operand_or_operator()?;
+            let next = next_non_extra_sibling()?;
             if next.kind() != "comparable_list" {
                 return Some((next, "Expected a parenthesized value list"));
             }
