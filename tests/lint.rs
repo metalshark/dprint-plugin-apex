@@ -289,3 +289,25 @@ fn apexdoc_callable_tags_require_the_right_declaration() {
         ]
     );
 }
+
+#[test]
+fn repeated_or_earlier_params_do_not_reset_declaration_order() {
+    for (tags, first) in [
+        ("@param c C\n * @param a A", "a"),
+        ("@param a A\n * @param c C\n * @param A Again", "A"),
+    ] {
+        let src = format!(
+            "class X {{/** {tags}\n * @param b B\n * @param d D */ void f(String a, String b, String c, String d) {{}}}}"
+        );
+        let result = lint(&src, &LintRequest::default());
+        let subjects: Vec<_> = result
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let r = d.range.unwrap();
+                &src[r.start() as usize..r.end() as usize]
+            })
+            .collect();
+        assert_eq!(subjects, [first, "b"]);
+    }
+}

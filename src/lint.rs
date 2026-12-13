@@ -373,7 +373,8 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
                     emit(range, 4, "Document parameters in declaration order.".into())
                 }
                 params[index].1 = true;
-                next = index + 1;
+                // An earlier or repeated tag cannot rewind the declaration order.
+                next = next.max(index + 1);
             }
             BlockKind::Return => {
                 if decl.kind != DeclarationKind::Method
