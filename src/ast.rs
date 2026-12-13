@@ -711,6 +711,28 @@ impl<'a> SearchResult<'a> {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CategoryOperator {
+    At,
+    Above,
+    Below,
+    AboveOrBelow,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CategoryFilter<'a> {
+    pub syntax: Syntax<'a>,
+    pub group: Syntax<'a>,
+    pub operator: CategoryOperator,
+}
+
+impl<'a> CategoryFilter<'a> {
+    pub fn categories(self) -> impl Iterator<Item = Syntax<'a>> {
+        // The first two named children are the group and operator.
+        self.syntax.children().skip(2)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryUpdate {
     Tracking,
     ViewStat,
@@ -766,6 +788,38 @@ impl<'a> Clause<'a> {
             kind,
             items.take_while(|item| item.kind() != "having_clause"),
         ))
+    }
+
+    pub(crate) fn data_category(self) -> Option<Syntax<'a>> {
+        if self.kind != ClauseKind::With {
+            return None;
+        }
+        self.syntax
+            .child("with_type")?
+            .child("with_data_cat_expression")
+    }
+
+    /// Direct WITH DATA CATEGORY filters in source order.
+    pub fn category_filters(self) -> impl Iterator<Item = CategoryFilter<'a>> {
+        self.data_category()
+            .into_iter()
+            .flat_map(Syntax::children)
+            .filter_map(|syntax| {
+                let mut parts = syntax.children();
+                let group = parts.next()?;
+                let operator = match parts.next()?.node.child(0)?.kind() {
+                    "AT" => CategoryOperator::At,
+                    "ABOVE" => CategoryOperator::Above,
+                    "BELOW" => CategoryOperator::Below,
+                    "ABOVE_OR_BELOW" => CategoryOperator::AboveOrBelow,
+                    _ => return None,
+                };
+                Some(CategoryFilter {
+                    syntax,
+                    group,
+                    operator,
+                })
+            })
     }
 
     /// Written Knowledge UPDATE options, including repeated entries in source order.

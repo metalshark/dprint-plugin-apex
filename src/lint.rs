@@ -281,11 +281,7 @@ fn check_categories(search: Syntax<'_>, mut warn: impl FnMut(Syntax<'_>, &'stati
         predicate.terms().any(filters_status)
     }
 
-    let Some(category) = search
-        .children()
-        .filter(|c| c.kind() == "with_clause")
-        .find_map(|c| c.child("with_type")?.child("with_data_cat_expression"))
-    else {
+    let Some(category) = search.children().find_map(|c| c.clause()?.data_category()) else {
         return;
     };
     let Some(returning) = search.child("returning_clause").and_then(Syntax::clause) else {
