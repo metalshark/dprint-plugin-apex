@@ -116,7 +116,7 @@ fn set_options_in_queries_and_apex() {
                 "FROM Sample__dll\nSET OPTIONS (dataspace = 'default')",
             ),
             (
-                "select Id from Sample__dll where Name != '' order by Id limit 20 offset 5 SeT OpTiOnS(DATASPACE='North, East',honoremptystrings=true) for update",
+                "select Id from Sample__dll where Name != '' limit 20 offset 5 SeT OpTiOnS(DATASPACE='North, East',honoremptystrings=true) for update",
                 "OFFSET 5\nSET OPTIONS (dataspace = 'North, East', honorEmptyStrings = TRUE)\nFOR UPDATE",
             ),
             (
@@ -1061,5 +1061,38 @@ fn soql_self_joins_compare_objects_independently_of_aliases() {
         );
         let err = format_text(&query, "soql", &Configuration::default()).unwrap_err();
         assert!(err.contains("same object"), "{err}");
+    }
+}
+
+#[test]
+fn soql_locking_excludes_ordering_in_the_same_query() {
+    stable(
+        "soql",
+        &[
+            (
+                "select Id from Account order by Id limit 1 set options :opts",
+                "ORDER BY Id\nLIMIT 1",
+            ),
+            (
+                "select Id,(select Id from Contacts order by Name) from Account for update",
+                "FROM Account\nFOR UPDATE",
+            ),
+        ],
+    );
+    for (ext, source) in [
+        (
+            "soql",
+            "select Id from Account order /* sort */ by Id limit 1 set options :opts for update",
+        ),
+        (
+            "apex",
+            "return [select Id from Account order by Id for /* lock */ update];",
+        ),
+    ] {
+        let err = format_text(source, ext, &Configuration::default()).unwrap_err();
+        assert!(
+            err.contains("ORDER BY is unavailable with FOR UPDATE"),
+            "{err}"
+        );
     }
 }
