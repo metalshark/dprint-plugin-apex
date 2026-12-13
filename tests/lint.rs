@@ -509,3 +509,32 @@ fn static_modifiers_are_unsupported_only_inside_trigger_bodies() {
     let result = lint(script, &LintRequest::default());
     assert!(!result.has_errors && result.diagnostics.is_empty());
 }
+
+#[test]
+fn method_parameter_limit_ignores_comments_and_generic_commas() {
+    for count in [31, 32, 33, 40] {
+        let params = (1..=count)
+            .map(|i| format!("Map<Id,String> p{i}"))
+            .collect::<Vec<_>>()
+            .join(", /* next */ ");
+        for src in [
+            format!("class C {{ C({params}) {{}} static void f({params}) {{}} }}"),
+            format!("interface I {{ void f({params}); }}"),
+        ] {
+            let result = lint_file("C.cls", &src, &LintRequest::default());
+            assert!(!result.has_errors);
+            assert_eq!(result.diagnostics.len(), usize::from(count > 32));
+            if let Some(d) = result.diagnostics.first() {
+                assert_eq!(
+                    d.category.as_deref(),
+                    Some("lint/correctness/noUnsupportedSyntax")
+                );
+                let range = d.range.unwrap();
+                assert_eq!(
+                    &src[range.start() as usize..range.end() as usize],
+                    "Map<Id,String> p33"
+                );
+            }
+        }
+    }
+}

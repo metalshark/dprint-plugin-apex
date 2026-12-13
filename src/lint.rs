@@ -37,7 +37,7 @@ const RULES: [(&str, &str, &str); 6] = [
     (
         "correctness",
         "noUnsupportedSyntax",
-        "Use supported trigger syntax and query options.",
+        "Use supported Apex declarations, trigger syntax and query options.",
     ),
 ];
 
@@ -205,6 +205,19 @@ impl LintHandler<Configuration> for Apex {
                         Some(5),
                         Some("Salesforce documents WITH HIGHLIGHT for SOAP and REST. Verify support before using it in Apex.".into()),
                     );
+                    continue;
+                }
+                "formal_parameters" if enabled[5] && n.named_child_count() > 32 => {
+                    // Comments count as named children. Only inspect potentially long lists.
+                    if n.parent().is_some_and(|p| p.kind() == "method_declaration")
+                        && let Some(extra) = Syntax::new(n, text).children().nth(32)
+                    {
+                        report(
+                            extra.range(),
+                            Some(5),
+                            Some("Apex methods accept at most 32 input parameters.".into()),
+                        );
+                    }
                     continue;
                 }
                 "trigger_body" if enabled[5] => {
