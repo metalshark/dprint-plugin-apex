@@ -1,6 +1,6 @@
 //! Lossless ApexDoc views. Ranges include tag delimiters and refer to the original file.
 use crate::{Configuration, format_text};
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 #[derive(Debug)]
 pub struct ApexDoc<'a> {
@@ -98,8 +98,12 @@ fn lines(text: &str) -> impl Iterator<Item = &str> {
 }
 
 fn clean(text: &str) -> String {
+    clean_text(text).into_owned()
+}
+
+fn clean_text(text: &str) -> Cow<'_, str> {
     if !text.contains(['\r', '\n']) {
-        return text.trim().to_owned();
+        return Cow::Borrowed(text.trim());
     }
     let mut lines = lines(text);
     let mut out = String::with_capacity(text.len());
@@ -110,7 +114,7 @@ fn clean(text: &str) -> String {
     }
     out.truncate(out.trim_end().len());
     out.drain(..out.len() - out.trim_start().len());
-    out
+    Cow::Owned(out)
 }
 
 fn tag_name(s: &str) -> &str {
@@ -128,7 +132,17 @@ fn tag_name(s: &str) -> &str {
     }
 }
 
-fn inline_tags(body: &str, origin: usize) -> impl Iterator<Item = InlineTag<'_>> {
+// Layout and syntax checks need different subsets of inline content. Scan
+// borrowed spans and strip comment margins only when a consumer needs text.
+struct InlineSpan<'a> {
+    name: &'a str,
+    kind: InlineKind,
+    range: Range<usize>,
+    raw: &'a str,
+    closed: bool,
+}
+
+fn inline_tags(body: &str, origin: usize) -> impl Iterator<Item = InlineSpan<'_>> {
     // After the last possible delimiter, recovery can stop at the next
     // block tag without rescanning the rest of a malformed comment.
     let last_close = body.rfind('}');
@@ -152,13 +166,13 @@ fn inline_tags(body: &str, origin: usize) -> impl Iterator<Item = InlineTag<'_>>
             let (length, closed) =
                 tag_end(&body[pos..], kind, last_close.is_some_and(|end| end >= pos));
             let end = pos + length;
-            let content = clean(&body[pos..end]);
+            let raw = &body[pos..end];
             pos = end + usize::from(closed);
-            return Some(InlineTag {
+            return Some(InlineSpan {
                 name,
                 kind,
                 range: origin + start..origin + pos,
-                content,
+                raw,
                 closed,
             });
         }
@@ -187,7 +201,15 @@ impl<'a> ApexDoc<'a> {
         let body = raw.get(3..raw.len() - 2).unwrap_or_default();
         let origin = base + 3;
         let offset = |s: &str| s.as_ptr() as usize - body.as_ptr() as usize;
-        let inline: Vec<_> = inline_tags(body, origin).collect();
+        let inline: Vec<_> = inline_tags(body, origin)
+            .map(|tag| InlineTag {
+                name: tag.name,
+                kind: tag.kind,
+                range: tag.range,
+                content: clean(tag.raw),
+                closed: tag.closed,
+            })
+            .collect();
         // An apparent block tag inside a multi-line literal or example is text.
         let mut spans = inline.iter().peekable();
         let mut starts = lines(body)
@@ -604,11 +626,12 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
         // Keep the original delimiters. Only the bytes between them change.
         let start = tag.range.start + 2 + tag.name.len();
         let end = tag.range.end - 1;
-        if tag.content.is_empty() {
+        let snippet = clean_text(tag.raw);
+        if snippet.is_empty() {
             examples.push((start..end, String::new(), false));
             continue;
         }
-        let Ok(mut code) = format_text(&tag.content, "apex", &options) else {
+        let Ok(mut code) = format_text(&snippet, "apex", &options) else {
             protected.push(tag.range);
             continue;
         };
@@ -751,7 +774,7 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
 // surrounding markup independently so prose, literals and references cannot
 // disappear behind a successful Apex reparse.
 pub(crate) fn equivalent(old: &str, new: &str) -> bool {
-    fn markup(raw: &str) -> Option<(String, Vec<String>)> {
+    fn markup(raw: &str) -> Option<(String, Vec<Cow<'_, str>>)> {
         if !raw.starts_with("/**") || !raw.ends_with("*/") {
             return None;
         }
@@ -768,7 +791,7 @@ pub(crate) fn equivalent(old: &str, new: &str) -> bool {
                 text.push_str(" {@code} ");
                 pos = tag.range.end;
             } else {
-                protected.push(tag.content);
+                protected.push(clean_text(tag.raw));
             }
         }
         text.push_str(raw.get(pos..raw.len() - 2)?);
@@ -792,7 +815,14 @@ pub(crate) fn equivalent(old: &str, new: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::equivalent;
+    use super::{Cow, clean_text, equivalent};
+
+    #[test]
+    fn inline_text_borrows_until_margins_need_removal() {
+        assert!(matches!(clean_text("  Résumé  "), Cow::Borrowed("Résumé")));
+        assert_eq!(clean_text("Résumé\r\n *   text  "), "Résumé\n  text");
+    }
+
     #[test]
     fn guard_preserves_doc_markup() {
         assert!(equivalent(
