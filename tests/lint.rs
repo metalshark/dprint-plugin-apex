@@ -7,10 +7,14 @@ use dprint_plugin_apex::{Apex, Configuration};
 use std::path::Path;
 
 fn lint(src: &str, req: &LintRequest) -> Analysis {
+    lint_file("test.apex", src, req)
+}
+
+fn lint_file(path: &str, src: &str, req: &LintRequest) -> Analysis {
     Apex.lint(
         req,
         AnalysisInput {
-            path: Path::new("test.apex"),
+            path: Path::new(path),
             text: src,
             config: &Configuration::default(),
             token: &NullCancellationToken,
@@ -439,4 +443,23 @@ fn category_warnings_point_to_the_repeated_or_excess_group() {
             }
         }
     }
+}
+
+#[test]
+fn highlight_advisory_is_specific_to_embedded_searches() {
+    let req = LintRequest::default();
+    let query =
+        "FIND 'é' RETURNING Contact(Name) WITH /* api */ highlight WITH SPELL_CORRECTION=false";
+    assert!(lint_file("query.sosl", query, &req).diagnostics.is_empty());
+    let src = format!("return [{query}];");
+    let result = lint(&src, &req);
+    assert!(!result.has_errors);
+    assert_eq!(result.diagnostics.len(), 1);
+    let span = result.diagnostics[0].range.unwrap();
+    assert_eq!(
+        &src[span.start() as usize..span.end() as usize],
+        "highlight"
+    );
+    let skipped = req.with_skip(vec!["correctness/noUnsupportedSyntax".into()]);
+    assert!(lint(&src, &skipped).diagnostics.is_empty());
 }
