@@ -470,6 +470,12 @@ fn group_name(word: &str) -> &str {
     .unwrap_or(word)
 }
 
+// IMO splits runs of metadata, but a tag mentioned inside a description
+// (including the Apex annotation @Deprecated) is still prose.
+fn metadata_tag(word: &str) -> Option<&'static str> {
+    block_tag(word).filter(|tag| matches!(*tag, "@author" | "@since" | "@version"))
+}
+
 // Wrap prose as we emit it. Treat references, inline markup and indented
 // examples as opaque, so a space inside a signature or literal stays intact.
 fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mut usize) {
@@ -499,9 +505,12 @@ fn prose(out: &mut String, line: &str, margin: &str, width: usize, previous: &mu
     }
     let mut col = if first.is_none() { column } else { 0 };
     let mut last_tag = None;
-    for word in words {
-        let tag = if first.is_some() {
-            block_tag(word)
+    let metadata = matches!(first, Some("@author" | "@since" | "@version"));
+    for (i, word) in words.enumerate() {
+        let tag = if i == 0 {
+            first
+        } else if metadata {
+            metadata_tag(word)
         } else {
             None
         };
@@ -549,11 +558,9 @@ pub(crate) fn format(raw: &str, indent: &str, config: &Configuration) -> String 
     let body = &raw[3..raw.len() - 2];
     let mut single = compact && (body.contains("{@") || body.trim().chars().count() + 4 <= width);
     if single && body.trim_start().starts_with('@') {
-        single = body
-            .split_whitespace()
-            .filter(|s| block_tag(s).is_some())
-            .nth(1)
-            .is_none();
+        let mut words = body.split_whitespace();
+        single = words.next().and_then(metadata_tag).is_none()
+            || !words.any(|word| metadata_tag(word).is_some());
     }
     let mut protected = false;
     let mut examples = Vec::new();

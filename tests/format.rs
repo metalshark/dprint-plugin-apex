@@ -524,3 +524,17 @@ fn wrapping_does_not_promote_apex_annotations_to_doc_tags() {
         assert_eq!(format_text(&formatted, "apex", &cfg).unwrap(), formatted);
     }
 }
+
+#[test]
+fn apexdoc_tag_mentions_stay_in_their_description() {
+    check(
+        "/** @param name Used by an @Deprecated method. */",
+        "apex",
+        "/** @param name Used by an @Deprecated method. */\n",
+    );
+    check(
+        "/**\n * @Return See @param name for details.\n * @Author Ada @Since 1.0 @Version 2\n */",
+        "apex",
+        "/**\n * @return See @param name for details.\n * @author Ada\n * @since 1.0\n * @version 2\n */\n",
+    );
+}
