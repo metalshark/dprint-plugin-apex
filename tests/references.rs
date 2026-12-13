@@ -1339,3 +1339,31 @@ fn apex_multiline_strings_allow_apostrophes_and_validate_escapes() {
         );
     }
 }
+
+#[test]
+fn apex_try_requires_its_own_catch_or_finally() {
+    for src in [
+        "try {}",
+        "try { try {} finally {} } /* no outer handler */ run();",
+        "try {} finally {} catch (Exception e) {}",
+        "try {} finally {} finally {}",
+    ] {
+        assert!(
+            format_text(src, "apex", &Configuration::default()).is_err(),
+            "{src}"
+        );
+    }
+    stable(
+        "apex",
+        &[
+            (
+                "try{} /* cleanup */ finally{}",
+                "try {} /* cleanup */ finally {}",
+            ),
+            (
+                "try{}catch(DmlException e){}catch(Exception e){}finally{}",
+                "catch (DmlException e) {} catch (Exception e) {} finally {}",
+            ),
+        ],
+    );
+}
