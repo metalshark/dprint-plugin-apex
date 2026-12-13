@@ -388,6 +388,9 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
                 }
                 returned = true;
             }
+            BlockKind::See if tag.subject.is_none() => {
+                emit(tag.range, 4, "Expected a valid @see reference.".into())
+            }
             BlockKind::Throws | BlockKind::Group if tag.subject.is_none() => {
                 emit(tag.range, 4, format!("Missing name after @{}.", tag.name))
             }

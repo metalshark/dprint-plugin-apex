@@ -311,3 +311,27 @@ fn repeated_or_earlier_params_do_not_reset_declaration_order() {
         assert_eq!(subjects, [first, "b"]);
     }
 }
+
+#[test]
+fn apexdoc_overload_delimiters_match_for_links_and_see_tags() {
+    let src = r#"/** {@link C#run(Map<String, List<Id>>, Integer) Run}
+ * {@link C#run(String>}
+ * @see C#run(Map<String, Id)>
+ * @see C#run(Map<String, Id>, Integer)
+ * @see "Alternate title"
+ * @see <a href="https://example.org">More</a>
+ */ class C {}"#;
+    let result = lint(src, &LintRequest::default());
+    let spans: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let r = d.range.unwrap();
+            &src[r.start() as usize..r.end() as usize]
+        })
+        .collect();
+    assert_eq!(
+        spans,
+        ["{@link C#run(String>}", "@see C#run(Map<String, Id)>"]
+    );
+}
