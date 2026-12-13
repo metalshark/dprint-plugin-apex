@@ -117,7 +117,7 @@ For arrays, `TypeRef::array_rank()` counts declared dimensions. In `new Integer[
 
 Constructor statements include explicit `this(...)` and `super(...)` calls in source order. Use `constructor_target()` and `constructor_arguments()` to inspect them.
 
-For a query, clause or predicate, `binds()` returns expressions in source order within the current query scope. Visit `subqueries()` for child scopes or use `all_binds()` to include every nested bind in source order. A clause’s `bind()` returns only a direct argument such as `SET OPTIONS :opts`. Use `predicate()` for filter trees and `returning()` for object-specific SOSL fields and clauses.
+For a query, clause or predicate, `binds()` returns expressions in source order within the current query scope. Visit `subqueries()` for child scopes or use `all_binds()` to include every nested bind in source order. A clause’s `bind()` returns only a direct argument such as `SET OPTIONS :opts` or `WITH DIVISION = :settings.division`. Use `predicate()` for filter trees and `returning()` for object-specific SOSL fields and clauses.
 
 On a `GROUP BY` clause, `grouping()` returns the mode (plain, rollup or cube) and an iterator over grouping expressions in source order. Use `having()` for the separate group filter. On an `ORDER BY` clause, `sort_keys()` yields each expression with its explicit direction and null placement. Omitted modifiers are `None`. For SOQL and SOSL, `category_filters()` returns the group and operator of each data category filter. Its `categories()` iterator yields the original names in order. For Knowledge queries, `updates()` yields each `TRACKING` or `VIEWSTAT` option with its original syntax in source order.
 
