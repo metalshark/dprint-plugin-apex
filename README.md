@@ -55,7 +55,7 @@ The following rules report warnings. They inspect syntax and do not resolve symb
 | `suspicious/noDebug` | Calls to System.debug |
 | `correctness/noUnknownApexDocParam` | ApexDoc @param names against the next method or constructor signature |
 | `correctness/noInvalidApexDoc` | Duplicate or out-of-order parameters, inappropriate returns, missing subjects and malformed inline tags |
-| `correctness/noUnsupportedSyntax` | Before-undelete events, static declarations in triggers, out-of-range query offsets and SOSL limits, null network IDs, unsupported price book filters, missing Apex SOSL `RETURNING`, embedded highlighting, metadata values and data category restrictions |
+| `correctness/noUnsupportedSyntax` | Methods with more than 32 parameters, before-undelete events, static declarations in triggers, out-of-range query offsets and SOSL limits, null network IDs, unsupported price book filters, missing Apex SOSL `RETURNING`, embedded highlighting, metadata values and data category restrictions |
 
 ## dprint
 
