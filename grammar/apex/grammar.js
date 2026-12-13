@@ -850,16 +850,6 @@ module.exports = grammar({
 
     boolean_type: ($) => "boolean",
 
-    _method_header: ($) =>
-      seq(field("type", $._unannotated_type), $._method_declarator),
-
-    _method_declarator: ($) =>
-      seq(
-        field("name", $.identifier),
-        field("parameters", $.formal_parameters),
-        field("dimensions", optional($.dimensions)),
-      ),
-
     formal_parameters: ($) => seq("(", commaJoined($.formal_parameter), ")"),
 
     formal_parameter: ($) =>
@@ -885,7 +875,9 @@ module.exports = grammar({
     method_declaration: ($) =>
       seq(
         optional($.modifiers),
-        $._method_header,
+        field("type", $._unannotated_type),
+        field("name", $.identifier),
+        field("parameters", $.formal_parameters),
         choice(field("body", $.block), ";"),
       ),
 
