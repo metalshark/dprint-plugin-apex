@@ -9,6 +9,11 @@ const soslGrammar = require("../common/sosl-grammar.js");
 // At the start of a script FIND may also be an Apex name.
 const apexName = ($) => choice($.identifier, alias(ci("FIND"), $.identifier));
 
+const blockComment = seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/");
+const lineComment = seq("//", /[^\r\n]*/);
+// A single token disambiguates shifts from lower-precedence comparisons.
+const shiftGap = repeat(choice(/\s/, blockComment, seq(lineComment, /[\r\n]/)));
+
 const PREC = {
   // https://developer.salesforce.com/docs/atlas.en-us.apexcode.meta/apexcode/langCon_apex_expressions_operators_precedence.htm
   COMMENT: 0, // //  /*  */
@@ -163,10 +168,9 @@ module.exports = grammar({
                 "&=",
                 "|=",
                 "^=",
-                "<<=",
-                token(seq("<", /[\s\n]*/, "<", /[\s\n]*/, "=")),
-                token(seq(">", /[\s\n]*/, ">", /[\s\n]*/, "=")),
-                token(seq(">", /[\s\n]*/, ">", /[\s\n]*/, ">", /[\s\n]*/, "=")),
+                token(seq("<", shiftGap, "<", shiftGap, "=")),
+                token(seq(">", shiftGap, ">", shiftGap, "=")),
+                token(seq(">", shiftGap, ">", shiftGap, ">", shiftGap, "=")),
               ),
               $.assignment_operator,
             ),
@@ -197,12 +201,9 @@ module.exports = grammar({
           ["&", PREC.BIT_AND],
           ["|", PREC.BIT_OR],
           ["^", PREC.BIT_XOR],
-          [alias(token(seq("<", /[\s\n]*/, "<")), "<<"), PREC.SHIFT],
-          [alias(token(seq(">", /[\s\n]*/, ">")), ">>"), PREC.SHIFT],
-          [
-            alias(token(seq(">", /[\s\n]*/, ">", /[\s\n]*/, ">")), ">>>"),
-            PREC.SHIFT,
-          ],
+          [alias(token(seq("<", shiftGap, "<")), "<<"), PREC.SHIFT],
+          [alias(token(seq(">", shiftGap, ">")), ">>"), PREC.SHIFT],
+          [alias(token(seq(">", shiftGap, ">", shiftGap, ">")), ">>>"), PREC.SHIFT],
         ].map(([operator, precedence]) =>
           prec.left(
             precedence,
@@ -888,10 +889,9 @@ module.exports = grammar({
     // http://stackoverflow.com/questions/13014947/regex-to-match-a-c-style-multiline-comment/36328890#36328890
     comment: ($) => choice($.line_comment, $.block_comment),
 
-    line_comment: ($) => token(prec(PREC.COMMENT, seq("//", /[^\r\n]*/))),
+    line_comment: ($) => token(prec(PREC.COMMENT, lineComment)),
 
-    block_comment: ($) =>
-      token(prec(PREC.COMMENT, seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/"))),
+    block_comment: ($) => token(prec(PREC.COMMENT, blockComment)),
 
     accessor_list: ($) => seq("{", repeat1($.accessor_declaration), "}"),
 

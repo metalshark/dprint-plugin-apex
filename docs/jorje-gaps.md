@@ -11,11 +11,13 @@ The pinned JAR matched the installed Salesforce Apex extension 68.18.1 byte for 
 * Enum constants now use the existing declaration-name check. The grammar also accepts `with`, `without`, `inherited` and `transient` in that position without treating them as incomplete modifiers.
 * The [ApexDoc review](apexdoc-review.md) covers comment rendering, the published examples and Jorje extraction differences.
 
-All 38 former post-format failures now parse in Jorje. All 85 former refusals now format stably, including 42 inputs Jorje rejected before formatting. The two remaining Jorje-only boundary cases have comments between the signs of a shift. The 530 external fixtures retained the same classification, including four internal Jorje errors.
+All 38 former post-format failures now parse in Jorje. All 85 former refusals now format stably, including 42 inputs Jorje rejected before formatting. The two former Jorje-only boundary cases with comments inside shifts now parse and format. The 530 external fixtures retained the same classification, including four internal Jorje errors.
 
 ## Where the operator references disagree
 
 The [Salesforce operator table](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-expressions-operators-precedence.html) places relational comparisons above equality. For `a == b < c`, the table implies `a == (b < c)`. Jorje and the current plugin both parse `(a == b) < c`. See the [earlier operator investigation](jorje.md) for the affected pairs.
+
+The operator table lists `<<`, `>>` and `>>>` without specifying where comments can appear. Jorje 68 accepts block and line comments between signs, including `a > /* A */ > /* B */ > b`. Rust keeps the entire operator as one token so the parser can distinguish a shift from a comparison before selecting precedence. The comments are preserved in the operator text and have no separate syntax nodes. Both parsers also accept comments in shift assignments, including `a > /* A */ >= b` and `a >> /* A */ = b`.
 
 The [null coalescing guide](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-nullcoalescingoperator.html) describes left associativity, but one example illustrates right grouping. On the published expression `top ?? 100 - bottom ?? 0`, Jorje and the plugin both build `(top ?? (100 - bottom)) ?? 0`. The example puts the final coalescing operation inside the right operand. The parser follows the stated associativity. The formatter preserves explicit parentheses. This comparison examines syntax trees only.
 

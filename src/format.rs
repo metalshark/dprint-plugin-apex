@@ -74,9 +74,14 @@ fn equivalent(a: Node, b: Node, x: &str, y: &str) -> bool {
                     old.replace("\r\n", "\n") == new.replace("\r\n", "\n")
                         || apexdoc::equivalent(old, new)
                 }
-                "string_literal" | "term" | "line_comment" | "multi_line_string_literal" => {
-                    old.replace("\r\n", "\n") == new.replace("\r\n", "\n")
-                }
+                "string_literal"
+                | "term"
+                | "line_comment"
+                | "multi_line_string_literal"
+                | "assignment_operator"
+                | "<<"
+                | ">>"
+                | ">>>" => old.replace("\r\n", "\n") == new.replace("\r\n", "\n"),
                 _ => old.eq_ignore_ascii_case(new),
             };
             if !same {
@@ -624,6 +629,8 @@ fn leaf(node: Node, raw: &str, query: bool, parent: &str, out: &mut String) {
         return;
     }
     let value = match kind {
+        // Shift tokens may contain case-sensitive comments between signs.
+        "<<" | ">>" | ">>>" => raw,
         "type_identifier" | "boolean_type" => canonical(raw, TYPES),
         "identifier" if parent == "query_option" => canonical(raw, QUERY_OPTIONS),
         "identifier" if parent == "annotation" => canonical(raw, ANNOTATIONS),
