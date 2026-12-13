@@ -659,3 +659,41 @@ fn equality_operators_cannot_be_split_by_comments() {
         );
     }
 }
+
+#[test]
+fn sosl_returning_reserves_the_comma_and_wraps_long_sort_keys() {
+    let input = "find 'Ada' returning Account(Id,Name,CreatedDate,AnnualRevenue where Name != null order /* sort */ by Name limit 50),Contact(Id,Name order by Name)";
+    check(
+        input,
+        "sosl",
+        "FIND 'Ada'
+RETURNING
+  Account(
+    Id, Name, CreatedDate, AnnualRevenue
+    WHERE Name != NULL
+    ORDER /* sort */ BY Name
+    LIMIT 50
+  ),
+  Contact(Id, Name ORDER BY Name)
+",
+    );
+    let cfg = Configuration {
+        line_width: 40,
+        ..Default::default()
+    };
+    let src =
+        "find :term returning Contact(Id order /* keys */ by Name desc nulls last,CreatedDate asc)";
+    let out = format_text(src, "sosl", &cfg).unwrap();
+    assert_eq!(
+        out,
+        "FIND :term
+RETURNING Contact(
+  Id
+  ORDER /* keys */ BY
+    Name DESC NULLS LAST,
+    CreatedDate ASC
+)
+"
+    );
+    assert_eq!(format_text(&out, "sosl", &cfg).unwrap(), out);
+}

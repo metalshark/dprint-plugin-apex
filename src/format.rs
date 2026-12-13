@@ -212,6 +212,8 @@ impl<'tree> Printer<'_, 'tree> {
         let body = matches!(k, "soql_query_body" | "sosl_query_body");
         let width = self.config.line_width as usize;
         let indent = usize::from(self.config.indent_width.min(24));
+        let result = k == "sobject_return" && children.last().is_some_and(|c| c.kind() == ")");
+        let comma = result && node.next_sibling().is_some_and(|n| n.kind() == ",");
         let split = block
             || k == "query_expression"
             || collection
@@ -226,10 +228,10 @@ impl<'tree> Printer<'_, 'tree> {
                     .filter(|n| n.kind() == "annotation_key_value")
                     .nth(1)
                     .is_some()
-            || (args || k == "subquery" || collection)
+            || (args || k == "subquery" || collection || result)
                 && (children.iter().any(|n| n.kind() == "line_comment")
-                    || !self.fits(node, width.saturating_sub(column)));
-        let fields = matches!(k, "select_clause" | "returning_clause")
+                    || !self.fits(node, width.saturating_sub(column + usize::from(comma))));
+        let fields = matches!(k, "select_clause" | "returning_clause" | "order_by_clause")
             && children.iter().any(|n| n.kind() == ",")
             && !self.fits(node, width.saturating_sub(column));
         let conditions = matches!(k, "and_expression" | "or_expression")
@@ -254,8 +256,10 @@ impl<'tree> Printer<'_, 'tree> {
             if i > 0 {
                 let prev = children[i - 1];
                 let p = prev.kind();
-                let list_break =
-                    fields && (i == 1 || p == ",") || conditions && matches!(kind, "AND" | "OR");
+                let list_break = fields
+                    && (kind == "order_expression"
+                        || k != "order_by_clause" && (i == 1 || p == ","))
+                    || conditions && matches!(kind, "AND" | "OR");
                 let preserve_lines = root || block || list_break;
                 let comment = prev.is_extra() || child.is_extra();
                 let gap = if preserve_lines || comment {
@@ -287,10 +291,11 @@ impl<'tree> Printer<'_, 'tree> {
                             || block && p != "{" && kind != ","
                             || split
                                 && children.len() > 2
-                                && (i == 1
-                                    || i + 1 == children.len()
+                                && (i + 1 == children.len()
                                     || p == ","
-                                    || k == "annotation_argument_list")
+                                    || k == "annotation_argument_list"
+                                    || !result && i == 1
+                                    || result && (p == "(" || kind.ends_with("_clause")))
                             || k == "modifiers" && p == "annotation"
                             || p == "modifiers"
                                 && prev
