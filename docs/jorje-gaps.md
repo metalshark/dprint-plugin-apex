@@ -6,6 +6,8 @@ The pinned JAR matched the installed Salesforce Apex extension 68.18.1 byte for 
 
 ## Changes verified after the initial review
 
+* Salesforce requires [when else](https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-switch.html) to appear last. Jorje parsed all 60 misplaced or repeated defaults in class and anonymous Apex probes. The plugin rejects them and accepts all 36 controls with a final default, including nested switches and comments between branches.
+
 * The grammar now separates the receiver, member name and argument list of a runAs block. The validator requires the exact compound spelling for the statement. The formatter keeps a space before the dot in `System .runAs(u)`, leaving Jorje in ordinary member access. Longer names such as `System.runAsUser` stay intact.
 * Ordinary strings now accept the documented `\s` escape and Jorje's uppercase variant. The separate query string rule is unchanged.
 * Enum constants now use the existing declaration-name check. The grammar also accepts `with`, `without`, `inherited` and `transient` in that position without treating them as incomplete modifiers.
