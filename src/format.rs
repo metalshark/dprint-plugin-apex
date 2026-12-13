@@ -215,13 +215,19 @@ impl<'tree> Printer<'_, 'tree> {
         let indent = usize::from(self.config.indent_width.min(24));
         let result = k == "sobject_return" && children.last().is_some_and(|c| c.kind() == ")");
         let suffix = match k {
-            "trigger_event_list" => match node.next_sibling() {
-                Some(body) if body.kind() == "trigger_body" => {
-                    // Reserve the space and opening brace, plus the closing brace for {}.
-                    2 + usize::from(body.child(0).is_some_and(|b| b.child_count() == 2))
+            "trigger_event_list" | "formal_parameters" => node.next_sibling().map_or(0, |n| {
+                // Reserve the body opener and, for empty bodies, the closing brace.
+                let body = if n.kind() == "trigger_body" {
+                    n.child(0).unwrap_or(n)
+                } else {
+                    n
+                };
+                match body.kind() {
+                    "block" | "constructor_body" => 2 + usize::from(body.child_count() == 2),
+                    ";" => 1,
+                    _ => 0,
                 }
-                _ => 0,
-            },
+            }),
             _ => usize::from(result && node.next_sibling().is_some_and(|n| n.kind() == ",")),
         };
         let split = block
@@ -294,7 +300,7 @@ impl<'tree> Printer<'_, 'tree> {
                     0
                 };
                 let trailing = matches!(kind, "line_comment" | "block_comment")
-                    && !(split && k == "trigger_event_list" && p == "," && kind == "block_comment")
+                    && !(split && (args || collection) && p == "," && kind == "block_comment")
                     && gap == 0
                     && !matches!(p, "{" | "(")
                     && !self.text[child.byte_range()].starts_with("/**");
