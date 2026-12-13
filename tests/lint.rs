@@ -344,3 +344,20 @@ fn apexdoc_overload_delimiters_match_for_links_and_see_tags() {
         ["{@link C#run(String>}", "@see C#run(Map<String, Id)>"]
     );
 }
+
+#[test]
+fn sosl_metadata_warns_only_on_unrecognized_plain_values() {
+    let req = LintRequest::default();
+    for value in ["'LaBeLs'", r"'\u004cABELS'", "'FIELDS'", "''"] {
+        let src = format!("return [find 'é' with metadata = /* label */ {value}];");
+        let result = lint(&src, &req);
+        assert!(!result.has_errors);
+        if matches!(value, "'FIELDS'" | "''") {
+            assert_eq!(result.diagnostics.len(), 1);
+            let span = result.diagnostics[0].range.unwrap();
+            assert_eq!(&src[span.start() as usize..span.end() as usize], value);
+        } else {
+            assert!(result.diagnostics.is_empty(), "{src}");
+        }
+    }
+}
