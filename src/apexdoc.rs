@@ -216,9 +216,21 @@ impl<'a> ApexDoc<'a> {
             let raw_tag = body[start..end].trim_end();
             let kind = BlockKind::from_name(name);
             let rest = &raw_tag[1 + name.len()..];
-            let first = || lines(rest).next().map(str::trim);
+            // Only continuation lines have a comment margin. Borrow the first
+            // populated line so diagnostics still point into the original file.
+            let first = || {
+                let mut parts = lines(rest);
+                let head = parts.next()?.trim();
+                if head.is_empty() {
+                    parts
+                        .map(|line| content(line).trim_start())
+                        .find(|s| !s.is_empty())
+                } else {
+                    Some(head)
+                }
+            };
             let subject = match kind {
-                BlockKind::Group => first().filter(|s| !s.is_empty()),
+                BlockKind::Group => first(),
                 BlockKind::Param | BlockKind::Throws => {
                     first().and_then(|s| s.split_whitespace().next())
                 }

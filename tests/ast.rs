@@ -791,3 +791,21 @@ fn array_dimensions_and_values_are_distinct() {
         assert_eq!(new.entries().count(), values);
     }
 }
+
+#[test]
+fn apexdoc_subjects_can_start_on_continuation_lines() {
+    let raw = "  /** Résumé\r\n * @param\r\n *\r\n *   key Lookup\n * @throws\r * QueryException Missing\n * @group\n * Account Helpers\n * Notes\n * @see\n * C#run(String, Integer) Details\n * @param\n * @return Done\n */";
+    let doc = ApexDoc::parse(raw).unwrap();
+    for (tag, (subject, description)) in doc.tags.iter().zip([
+        ("key", "Lookup"),
+        ("QueryException", "Missing"),
+        ("Account Helpers", "Notes"),
+        ("C#run(String, Integer)", "Details"),
+    ]) {
+        assert_eq!(tag.subject, Some(subject));
+        assert_eq!(&raw[tag.subject_range.clone().unwrap()], subject);
+        assert_eq!(tag.description, description);
+    }
+    assert_eq!(doc.tags[4].subject, None);
+    assert_eq!(doc.tags[5].description, "Done");
+}
