@@ -538,3 +538,35 @@ fn method_parameter_limit_ignores_comments_and_generic_commas() {
         }
     }
 }
+
+#[test]
+fn apexdoc_parameter_mismatch_preserves_the_matched_prefix() {
+    let src = "class C { /**
+     * @param first One
+     * @param missing Unknown
+     * @param second Two
+     * @param FIRST Repeated
+     * @param third Three
+     * @param second Repeated
+     */ void f(String first, String second, String third) {} }";
+    let result = lint(src, &LintRequest::default());
+    let diagnostics: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|d| {
+            let range = d.range.unwrap();
+            (
+                &src[range.start() as usize..range.end() as usize],
+                d.category.as_deref().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        diagnostics,
+        [
+            ("missing", "lint/correctness/noUnknownApexDocParam"),
+            ("FIRST", "lint/correctness/noInvalidApexDoc"),
+            ("second", "lint/correctness/noInvalidApexDoc"),
+        ]
+    );
+}

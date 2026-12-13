@@ -14,6 +14,10 @@ The guide allows block tag content on subsequent lines. Jorje and Rust both reco
 
 The guide shows HTML anchors for both `@see` and `{@link}`. It leaves whitespace after `<a` unspecified. Jorje keeps the full anchor when `href` starts on the next line. Rust accepts a line break or tab there too and renders the complete link label. Jorje returns the whole anchor for `{@link}`, including attributes. Rust keeps that source in the target and extracts the label for display. For attributes beyond the guide’s examples, it follows [HTML quoting rules](https://html.spec.whatwg.org/multipage/syntax.html#attributes-2) so a `>` in `title="A > B"` stays in the attribute.
 
+## Checking parameter order
+
+Jorje 68 preserves both entries for repeated `@param a` and for `@param a` followed by `@param A`. The linter matches names case-insensitively and reports the second occurrence. It now walks parameters directly until a mismatch requires a lookup table. In a local debug build, counting Rust allocator requests for a 32-parameter method with ordered tags showed four fewer allocations and 1,440 fewer bytes requested per lint call. Reversed tags required the same allocation count as before. This measures allocation traffic, not execution time or peak memory.
+
 ## Formatting an embedded example
 
 The [ApexDoc formatter](../src/apexdoc.rs) extracts each closed, nonempty code tag and formats its contents once as anonymous Apex. A method comment indented two columns at width 80 gives the snippet 75 columns. The other five columns hold the indentation and ` * `. Tabs count by configured indentation width. The snippet printer receives only the reduced width and handles indentation internal to the Apex code. It returns plain Apex. The enclosing formatter saves each replacement with its original byte range, then writes the comment in source order. It owns the comment indentation, star margins, blank lines and final line endings. It can expand the tag delimiters without reformatting its contents.
