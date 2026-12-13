@@ -122,6 +122,20 @@ fn reserved(name: &str, query: bool) -> bool {
     }
 }
 
+// Only compare explicit object names. Relationship paths need schema resolution.
+fn primary_object(query: Node) -> Option<Node> {
+    let from = query.child_by_field_name("from_clause")?;
+    let source = from
+        .named_children(&mut from.walk())
+        .find(|n| !n.is_extra())?;
+    let storage = if source.kind() == "storage_alias" {
+        source.child(0)?
+    } else {
+        source
+    };
+    storage.child(0).filter(|n| n.kind() == "identifier")
+}
+
 // A source alias may qualify a direct join field without traversing a relationship.
 fn direct_join_operand(left: Node, query: Node, text: &str) -> bool {
     if left.kind() != "field_identifier" {
@@ -309,6 +323,9 @@ fn context_error<'a>(
         }
         "subquery" => {
             let parent = n.parent()?;
+            let body = n
+                .named_children(&mut n.walk())
+                .find(|c| c.kind() == "soql_query_body")?;
             let join = parent.kind() == "comparison_expression";
             if join {
                 // Stop at this WHERE so an independent query in an Apex bind
@@ -323,6 +340,14 @@ fn context_error<'a>(
                 let query = scope.parent()?;
                 if query.parent().is_some_and(|p| p.kind() == "subquery") {
                     return Some((parent, "Joins are unavailable inside subquery filters"));
+                }
+                if let (Some(outer), Some(inner)) = (primary_object(query), primary_object(body))
+                    && raw(outer).eq_ignore_ascii_case(raw(inner))
+                {
+                    return Some((
+                        inner,
+                        "A join cannot query the same object as its outer query",
+                    ));
                 }
                 // Preorder visits joins in source order. Keep outer counts live
                 // while traversing independent queries inside Apex binds.
@@ -339,9 +364,6 @@ fn context_error<'a>(
                     return Some((left, "Expected a direct field on the left of a join"));
                 }
             }
-            let body = n
-                .named_children(&mut n.walk())
-                .find(|c| c.kind() == "soql_query_body")?;
             for clause in body
                 .named_children(&mut body.walk())
                 .filter(|c| !c.is_extra())

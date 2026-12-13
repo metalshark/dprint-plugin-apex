@@ -1045,3 +1045,21 @@ fn soql_join_limit_is_local_to_each_where() {
     let error = format_text(&third, "soql", &Configuration::default()).unwrap_err();
     assert!(error.contains("two joins"), "{error}");
 }
+
+#[test]
+fn soql_self_joins_compare_objects_independently_of_aliases() {
+    stable(
+        "soql",
+        &[(
+            "select Id from Account a where Id in (select AccountId from Contact a)",
+            "IN (SELECT AccountId FROM Contact a)",
+        )],
+    );
+    for op in ["in", "not in"] {
+        let query = format!(
+            "select Id from Account a, a.Owner o where a.Id {op} (select ParentId from /* source */ aCCOUNT b)"
+        );
+        let err = format_text(&query, "soql", &Configuration::default()).unwrap_err();
+        assert!(err.contains("same object"), "{err}");
+    }
+}
