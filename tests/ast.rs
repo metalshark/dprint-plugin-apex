@@ -925,3 +925,33 @@ fn array_brackets_belong_to_method_types() {
         assert!(Ast::parse(src, "cls").is_err(), "{src}");
     }
 }
+
+#[test]
+fn soql_grouping_preserves_expression_order_and_excludes_having() {
+    use dprint_plugin_apex::ast::GroupingKind;
+    let fields = "a.Industry, /* year */ CALENDAR_YEAR(convertTimezone(CreatedDate))";
+    for (body, expected) in [
+        (fields.to_owned(), GroupingKind::Plain),
+        (format!("rollup({fields})"), GroupingKind::Rollup),
+        (format!("CuBe({fields})"), GroupingKind::Cube),
+    ] {
+        let src = format!(
+            "SELECT COUNT(Id) FROM Account a GROUP BY /* keys */ {body} HAVING COUNT(Id)>:min"
+        );
+        let ast = Ast::parse(&src, "soql").unwrap();
+        let mut clauses = ast.query().unwrap().clauses();
+        assert!(clauses.next().unwrap().grouping().is_none());
+        let group = clauses.find(|c| c.kind == ClauseKind::GroupBy).unwrap();
+        let (kind, items) = group.grouping().unwrap();
+        assert_eq!(kind, expected);
+        assert!(
+            items
+                .map(Syntax::text)
+                .eq(["a.Industry", "CALENDAR_YEAR(convertTimezone(CreatedDate))"])
+        );
+        assert_eq!(
+            group.having().unwrap().binds().next().unwrap().text(),
+            "min"
+        );
+    }
+}
