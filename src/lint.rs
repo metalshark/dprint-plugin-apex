@@ -335,7 +335,14 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
     let mut returned = false;
     for tag in doc.tags {
         match tag.kind {
-            BlockKind::Param if callable => {
+            BlockKind::Param | BlockKind::Throws if !callable => {
+                emit(
+                    tag.range,
+                    4,
+                    format!("@{} requires a method or constructor.", tag.name),
+                );
+            }
+            BlockKind::Param => {
                 let (Some(name), Some(range)) = (tag.subject, tag.subject_range) else {
                     emit(tag.range, 4, "Expected a parameter name.".into());
                     continue;
@@ -368,8 +375,8 @@ fn check_doc(decl: Declaration, mut emit: impl FnMut(Range<usize>, usize, String
                 params[index].1 = true;
                 next = index + 1;
             }
-            BlockKind::Return if callable => {
-                if decl.kind == DeclarationKind::Constructor
+            BlockKind::Return => {
+                if decl.kind != DeclarationKind::Method
                     || decl
                         .ty()
                         .is_some_and(|ty| ty.text().eq_ignore_ascii_case("void"))
