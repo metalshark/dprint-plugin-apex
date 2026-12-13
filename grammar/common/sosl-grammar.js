@@ -105,7 +105,9 @@ module.exports = {
   with_snippet_expression: ($) =>
     seq(
       ci("SNIPPET"),
-      optional(seq("(", ci("target_length"), "=", $.int, ")")),
+      optional(
+        seq("(", ci("target_length"), "=", field("length", alias(/-?\d+/, $.int)), ")"),
+      ),
     ),
   with_spell_correction_expression: ($) =>
     seq(ci("SPELL_CORRECTION"), "=", $.boolean),

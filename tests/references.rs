@@ -1151,3 +1151,21 @@ fn standalone_sosl_format_aliases() {
         );
     }
 }
+
+#[test]
+fn sosl_snippet_lengths_preserve_api_fallback_values() {
+    for length in ["-1", "0", "49", "50", "1000", "1001"] {
+        let query = format!("find {{Ada}} returning Case(Id) with snippet(target_length={length})");
+        stable("sosl", &[(&query, &format!("TARGET_LENGTH = {length}"))]);
+    }
+    stable(
+        "apex",
+        &[(
+            "return [find :term with snippet(target_length=0)];",
+            "TARGET_LENGTH = 0",
+        )],
+    );
+    let query = "return [find :term with snippet(target_length=/* value */-1)];";
+    let err = format_text(query, "apex", &Configuration::default()).unwrap_err();
+    assert!(err.contains("nonnegative snippet length"), "{err}");
+}

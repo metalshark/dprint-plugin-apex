@@ -161,6 +161,13 @@ fn direct_join_operand(left: Node, query: Node, text: &str) -> bool {
         .any(|alias| name.eq_ignore_ascii_case(&text[alias.byte_range()]))
 }
 
+fn embedded_search(node: Node) -> bool {
+    std::iter::successors(node.parent(), Node::parent)
+        .find(|p| p.kind() == "sosl_query_body")
+        .and_then(|search| search.parent())
+        .is_some_and(|p| p.kind() == "query_expression")
+}
+
 fn context_error<'a>(
     n: Node<'a>,
     text: &str,
@@ -247,9 +254,7 @@ fn context_error<'a>(
                         if !raw(function).eq_ignore_ascii_case("format") {
                             return Some((alias, "Expected FORMAT for an SOSL field alias"));
                         }
-                        let search = std::iter::successors(n.parent(), Node::parent)
-                            .find(|p| p.kind() == "sosl_query_body")?;
-                        if search.parent()?.kind() == "query_expression" {
+                        if embedded_search(n) {
                             return Some((alias, "SOSL field aliases are unavailable in Apex"));
                         }
                     }
@@ -422,7 +427,13 @@ fn context_error<'a>(
                 return Some((next, "Expected a parenthesized value list"));
             }
         }
-        "term_separator_start" if n.parent()?.parent()?.parent()?.kind() == "query_expression" => {
+        "with_snippet_expression" => {
+            let length = field("length")?;
+            if raw(length).starts_with('-') && embedded_search(n) {
+                return Some((length, "Expected a nonnegative snippet length in Apex"));
+            }
+        }
+        "term_separator_start" if embedded_search(n) => {
             return Some((n, "Use a quoted FIND term or bind inside Apex"));
         }
         _ => {}
