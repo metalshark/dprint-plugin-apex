@@ -1217,3 +1217,14 @@ fn sosl_list_view_limit_is_per_search() {
     let error = format_text(&both, "sosl", &Configuration::default()).unwrap_err();
     assert!(error.contains("Only one list view"), "{error}");
 }
+
+#[test]
+fn paging_sign_does_not_extend_the_integer_range() {
+    for clause in ["limit", "offset"] {
+        for value in ["2147483648", "-2147483648"] {
+            let query = format!("find {{Ada}} returning Contact(Id {clause} {value})");
+            let err = format_text(&query, "sosl", &Configuration::default()).unwrap_err();
+            assert!(err.contains("paging magnitude"), "{err}");
+        }
+    }
+}

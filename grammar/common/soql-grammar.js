@@ -342,12 +342,10 @@ module.exports = {
   with_data_cat_filter_type: ($) =>
     choice(ci("AT"), ci("ABOVE"), ci("BELOW"), ci("ABOVE_OR_BELOW")),
 
-  // LIMIT
-  limit_clause: ($) =>
-    seq(ci("LIMIT"), choice($.int, /-\d+/, $.bound_apex_expression)),
-  // OFFSET
-  offset_clause: ($) =>
-    seq(ci("OFFSET"), choice($.int, /-\d+/, $.bound_apex_expression)),
+  limit_clause: ($) => seq(ci("LIMIT"), $._page_value),
+  offset_clause: ($) => seq(ci("OFFSET"), $._page_value),
+  _page_value: ($) =>
+    field("value", choice(alias(/-?\d+/, $.int), $.bound_apex_expression)),
 
   update_clause: ($) => seq(ci("UPDATE"), commaJoined1($.update_type)),
   update_type: ($) => choice(ci("TRACKING"), ci("VIEWSTAT")),
