@@ -487,6 +487,7 @@ fn tight(parent: &str, prev: Node, next: Node, text: &str) -> bool {
             && matches!(
                 parent,
                 "function_expression"
+                    | "subtotal_expression"
                     | "formula_expression"
                     | "with_type"
                     | "count_expression"
