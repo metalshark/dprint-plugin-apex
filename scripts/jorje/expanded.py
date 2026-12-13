@@ -100,10 +100,13 @@ def variants(words):
     for year in ['0000', '0001', '0100', '0999', '1000', '4999', '5000', '9999']:
         for suffix in ['', 'T00:00:00Z']:
             yield 'soql', f'SELECT Id FROM A WHERE Val={year}-01-01{suffix}'
-    for fraction in ['', '.1', '.12', '.123', '.1234', '.123456789']:
+    for width in range(12):
+        fraction = '.' + '12345678901'[:width] if width else ''
         for zone in ['Z', '+01:00', '-0800', '+2400', '']:
             for date in ['', '2024-01-01T']:
-                yield 'soql', f'SELECT Id FROM A WHERE Val={date}12:34:56{fraction}{zone}'
+                query = f'SELECT Id FROM A WHERE Val={date}12:34:56{fraction}{zone}'
+                yield 'soql', query
+                yield 'apex', f'return [{query}];'
     for val in [
         '2024-00-00', '2024-13-32', '2024-1-1', '0001-01-01', '23:59:59', '23:59:59.1',
         '23:59:59.1234Z', '23:59:59-08', '12:00:00+99:99', '2024-01-01T12:00:00',

@@ -7,6 +7,10 @@ const calendarDate = seq(
   /-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])/,
 );
 
+// Jorje accepts three to five fractional digits when present.
+const zonedTime =
+  /(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3,5})?(?:Z|[+-][01]\d:?[0-5]\d)/;
+
 // Tree-sitter expands N consecutive optional clauses into 2^N productions.
 // Split them into small, nonempty hidden groups to keep the same flat tree.
 function ordered(...rules) {
@@ -483,10 +487,8 @@ module.exports = {
     /'(\\(?:[nNrRtTbBfF"'_%\\]|[uU][a-fA-F0-9]{4})|[^\\'\r\n])*'/,
   decimal: ($) => /[+-]?(?:\d+(\.\d+)?|\.\d+)/,
   date: () => token(calendarDate),
-  time: ($) =>
-    /(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?(?:Z|[+-][01]\d:?[0-5]\d)/,
-  date_time: () =>
-    token(seq(calendarDate, /T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-][01]\d:?[0-5]\d)/)),
+  time: () => zonedTime,
+  date_time: () => token(seq(calendarDate, "T", zonedTime)),
   currency_literal: ($) => /[A-Za-z]{3}\d+(\.\d+)?/,
   identifier: ($) => /[A-Za-z][A-Za-z\d_]*/,
 };

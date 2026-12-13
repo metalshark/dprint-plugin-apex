@@ -615,28 +615,43 @@ fn apex_integer_bounds_apply_before_unary_negation() {
     }
 }
 
-#[test]
-fn soql_date_and_datetime_years() {
-    for year in [
-        "0001", "0099", "0100", "0999", "1000", "4999", "5000", "9999",
-    ] {
-        for suffix in ["", "T00:00:00Z"] {
-            let value = format!("{year}-01-01{suffix}");
-            let query = format!("select Id from A where D={value}");
-            stable("soql", &[(&query, &value)]);
-            stable("apex", &[(&format!("return [{query}];"), &value)]);
+fn check_query_literal(value: &str, valid: bool) {
+    let query = format!("select Id from A where D={value}");
+    let embedded = format!("return [{query}];");
+    for (ext, src) in [("soql", &query), ("apex", &embedded)] {
+        if valid {
+            stable(ext, &[(src, value)]);
+        } else {
+            assert!(
+                format_text(src, ext, &Configuration::default()).is_err(),
+                "{src}"
+            );
         }
     }
-    for year in ["000", "0000", "10000"] {
-        for suffix in ["", "T00:00:00Z"] {
-            let query = format!("select Id from A where D={year}-01-01{suffix}");
-            let embedded = format!("return [{query}];");
-            for (ext, src) in [("soql", &query), ("apex", &embedded)] {
-                assert!(
-                    format_text(src, ext, &Configuration::default()).is_err(),
-                    "{src}"
-                );
-            }
+}
+
+#[test]
+fn soql_date_and_datetime_years() {
+    for suffix in ["", "T00:00:00Z"] {
+        for year in [
+            "0001", "0099", "0100", "0999", "1000", "4999", "5000", "9999",
+        ] {
+            check_query_literal(&format!("{year}-01-01{suffix}"), true);
+        }
+        for year in ["000", "0000", "10000"] {
+            check_query_literal(&format!("{year}-01-01{suffix}"), false);
+        }
+    }
+}
+
+#[test]
+fn soql_fractional_seconds() {
+    for prefix in ["", "2024-01-01T"] {
+        for fraction in ["", ".000", ".1234", ".99999"] {
+            check_query_literal(&format!("{prefix}12:34:56{fraction}+01:00"), true);
+        }
+        for fraction in [".", ".1", ".12", ".123456", ".123456789"] {
+            check_query_literal(&format!("{prefix}12:34:56{fraction}Z"), false);
         }
     }
 }
