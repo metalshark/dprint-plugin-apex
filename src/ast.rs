@@ -717,6 +717,27 @@ pub enum GroupingKind {
     Cube,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortDirection {
+    Asc,
+    Desc,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NullPlacement {
+    First,
+    Last,
+}
+
+/// A written ORDER BY term. Omitted modifiers remain absent.
+#[derive(Debug, Clone, Copy)]
+pub struct SortKey<'a> {
+    pub syntax: Syntax<'a>,
+    pub expression: Syntax<'a>,
+    pub direction: Option<SortDirection>,
+    pub nulls: Option<NullPlacement>,
+}
+
 impl<'a> Clause<'a> {
     /// Grouping mode and ordered expressions, excluding the HAVING predicate.
     pub fn grouping(self) -> Option<(GroupingKind, impl Iterator<Item = Syntax<'a>>)> {
@@ -739,6 +760,35 @@ impl<'a> Clause<'a> {
             kind,
             items.take_while(|item| item.kind() != "having_clause"),
         ))
+    }
+
+    /// Direct sort keys in source order, including for SOSL RETURNING objects.
+    pub fn sort_keys(self) -> impl Iterator<Item = SortKey<'a>> {
+        (self.kind == ClauseKind::OrderBy)
+            .then_some(self.syntax)
+            .into_iter()
+            .flat_map(Syntax::children)
+            .filter_map(|syntax| {
+                let mut parts = syntax.children();
+                let mut key = SortKey {
+                    syntax,
+                    expression: parts.next()?,
+                    direction: None,
+                    nulls: None,
+                };
+                for part in parts {
+                    // The final token skips any comments between NULLS and FIRST/LAST.
+                    let last = part.node.child_count().checked_sub(1)?;
+                    match part.node.child(last)?.kind() {
+                        "ASC" => key.direction = Some(SortDirection::Asc),
+                        "DESC" => key.direction = Some(SortDirection::Desc),
+                        "FIRST" => key.nulls = Some(NullPlacement::First),
+                        "LAST" => key.nulls = Some(NullPlacement::Last),
+                        _ => return None,
+                    }
+                }
+                Some(key)
+            })
     }
 
     pub fn predicate(self) -> Option<Predicate<'a>> {

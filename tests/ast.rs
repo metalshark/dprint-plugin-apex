@@ -955,3 +955,47 @@ fn soql_grouping_preserves_expression_order_and_excludes_having() {
         );
     }
 }
+
+#[test]
+fn order_by_keys_keep_explicit_modifiers_and_query_scope() {
+    use dprint_plugin_apex::ast::{
+        NullPlacement::{First, Last},
+        SortDirection::{Asc, Desc},
+    };
+    let src = "select Id,(select Id from Contacts order by Email) from Account a order by a.Name dEsC nulls /* placement */ first, CreatedDate, Id nulls last, CALENDAR_YEAR(CreatedDate) asc";
+    let ast = Ast::parse(src, "soql").unwrap();
+    let mut keys = ast
+        .query()
+        .unwrap()
+        .clauses()
+        .flat_map(|c| c.sort_keys())
+        .peekable();
+    assert_eq!(
+        keys.peek().unwrap().syntax.text(),
+        "a.Name dEsC nulls /* placement */ first"
+    );
+    assert!(
+        keys.map(|k| (k.expression.text(), k.direction, k.nulls))
+            .eq([
+                ("a.Name", Some(Desc), Some(First)),
+                ("CreatedDate", None, None),
+                ("Id", None, Some(Last)),
+                ("CALENDAR_YEAR(CreatedDate)", Some(Asc), None),
+            ])
+    );
+    let ast = Ast::parse(
+        "FIND 'a' RETURNING Account(Id ORDER BY Id DESC NULLS LAST)",
+        "sosl",
+    )
+    .unwrap();
+    let key = ast
+        .query()
+        .unwrap()
+        .clauses()
+        .flat_map(|c| c.returning())
+        .flat_map(|r| r.clauses())
+        .flat_map(|c| c.sort_keys())
+        .next()
+        .unwrap();
+    assert_eq!((key.direction, key.nulls), (Some(Desc), Some(Last)));
+}

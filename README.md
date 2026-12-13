@@ -119,7 +119,7 @@ Constructor statements include explicit `this(...)` and `super(...)` calls in so
 
 For a query, clause or predicate, `binds()` returns expressions in source order within the current query scope. Visit `subqueries()` for child scopes or use `all_binds()` to include every nested bind in source order. A clause’s `bind()` returns only a direct argument such as `SET OPTIONS :opts`. Use `predicate()` for filter trees and `returning()` for object-specific SOSL fields and clauses.
 
-On a `GROUP BY` clause, `grouping()` returns the mode (plain, rollup or cube) and an iterator over grouping expressions in source order. Use `having()` for the separate group filter.
+On a `GROUP BY` clause, `grouping()` returns the mode (plain, rollup or cube) and an iterator over grouping expressions in source order. Use `having()` for the separate group filter. On an `ORDER BY` clause, `sort_keys()` yields each expression with its explicit direction and null placement. Omitted modifiers are `None`.
 
 A declaration’s `doc()` parses its immediately preceding [ApexDoc](src/apexdoc.rs). The description uses leading prose or falls back to `@description`. Display text resolves link labels and removes inline code and literal delimiters. The first nonempty line after `@group` supplies the full group name. The original markup, repeated tags, unknown tags and absolute UTF-8 ranges remain available. Use `tags_of()`, `parameter()` and `inline_in()` to inspect documentation. An inline code tag’s `code()` parses the snippet on demand with positions relative to the snippet. See the [AST tests](tests/ast.rs) for examples.
 
