@@ -555,6 +555,8 @@ fn multiline_see_targets_keep_their_internal_line_breaks() {
  * @see <a href="https://example.org">
  * a link label with several words
  * </a>
+ * @see <a
+ * href="https://example.org">another long link label</a>
  * Additional details should still wrap.
  */
 "#;

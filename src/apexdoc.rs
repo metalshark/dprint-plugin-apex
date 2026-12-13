@@ -323,15 +323,24 @@ fn display(text: &str, start: usize, tags: &[InlineTag]) -> String {
     clean(&result)
 }
 
+fn reference_delimiter(target: &str) -> Option<&'static str> {
+    if target.starts_with('"') {
+        Some("\"")
+    } else {
+        // The printer can see just the first line of a continued anchor.
+        let rest = target.strip_prefix("<a")?;
+        (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some("</a>")
+    }
+}
+
 // Signatures may contain spaces. Quoted titles and HTML anchors are single references.
 fn reference(s: &str) -> Option<(&str, &str)> {
     if s.is_empty() {
         return None;
     }
-    let end = if let Some(title) = s.strip_prefix('"') {
-        title.find('"')? + 2
-    } else if s.starts_with("<a ") {
-        s.find("</a>")? + 4
+    let end = if let Some(close) = reference_delimiter(s) {
+        // Skip the opening quote or angle bracket.
+        1 + s[1..].find(close)? + close.len()
     } else {
         // An overload has one parameter list. Only type arguments nest.
         let mut parameters = false;
@@ -370,8 +379,8 @@ impl InlineTag<'_> {
                 let (target, label) = self.link()?;
                 Some(if !label.is_empty() {
                     label
-                } else if target.starts_with("<a ") {
-                    target.split_once('>')?.1.trim_end_matches("</a>")
+                } else if let Some(anchor) = target.strip_suffix("</a>") {
+                    anchor.split_once('>')?.1
                 } else {
                     target.trim_matches('"')
                 })
@@ -403,14 +412,7 @@ fn tag_end(code: &str, kind: InlineKind, can_close: bool) -> (usize, bool) {
     // Track its delimiter in this scan so broken links still stop at later tags.
     let mut link_text = if kind == InlineKind::Link {
         let target = code.trim_start();
-        let start = code.len() - target.len();
-        if target.starts_with('"') {
-            Some((start, "\""))
-        } else if target.starts_with("<a ") {
-            Some((start, "</a>"))
-        } else {
-            None
-        }
+        reference_delimiter(target).map(|close| (code.len() - target.len(), close))
     } else {
         None
     };
@@ -535,10 +537,8 @@ enum ContinuedSubject {
 fn see_continuation(target: &str) -> Option<ContinuedSubject> {
     let close = if target.is_empty() {
         return Some(ContinuedSubject::See);
-    } else if let Some(title) = target.strip_prefix('"') {
-        (!title.contains('"')).then_some("\"")
-    } else if target.starts_with("<a ") {
-        (!target.contains("</a>")).then_some("</a>")
+    } else if let Some(close) = reference_delimiter(target) {
+        (!target[1..].contains(close)).then_some(close)
     } else {
         let name = target.split_whitespace().next()?;
         (name.contains('(') && !target.contains(')')).then_some(")")
