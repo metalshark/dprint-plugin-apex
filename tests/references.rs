@@ -762,3 +762,31 @@ fn soql_source_aliases_can_precede_their_namesake_clauses() {
         stable("apex", &[(&format!("return [{query} {clause}];"), &source)]);
     }
 }
+
+#[test]
+fn soql_field_paths_keep_keyword_spelling() {
+    stable(
+        "soql",
+        &[
+            (
+                "select fIeLdS.Name,fields(standard) from Account fIeLdS",
+                "SELECT fIeLdS.Name, FIELDS(STANDARD)",
+            ),
+            (
+                "select distance(dIsTaNcE.Location__c,geolocation(1,2),'mi') from Store__c dIsTaNcE",
+                "DISTANCE(dIsTaNcE.Location__c, GEOLOCATION(1, 2), 'mi')",
+            ),
+            (
+                "select cube.Name from Account group by rollup(cube.Name)",
+                "GROUP BY ROLLUP(cube.Name)",
+            ),
+        ],
+    );
+    stable(
+        "apex",
+        &[(
+            "return [select typeOf.What.Name from Task typeOf where formula.Owner.Name=null];",
+            "WHERE formula.Owner.Name = NULL",
+        )],
+    );
+}
