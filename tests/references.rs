@@ -971,17 +971,38 @@ fn soql_join_operands_distinguish_aliases_from_relationships() {
             ),
         ],
     );
-    for left in [
-        "Account.Id",
-        "c.Account.Id",
-        "calendar_year(CreatedDate)",
-        "X__c-Y__c",
-    ] {
+    for left in ["Account.Id", "c.Account.Id", "calendar_year(CreatedDate)"] {
         for op in ["in", "not in"] {
             let query =
                 format!("select Id from Contact c where {left} {op} (select Id from Account)");
             let err = format_text(&query, "soql", &Configuration::default()).unwrap_err();
             assert!(err.contains("direct field"), "{query}: {err}");
         }
+    }
+}
+
+#[test]
+fn soql_field_arithmetic_requires_fields_and_scalar_comparisons() {
+    stable(
+        "soql",
+        &[(
+            "select Id from Contact where X__c+Owner.Y__c /*test*/ >= :(x-y)",
+            "X__c + Owner.Y__c /*test*/ >= :(x - y)",
+        )],
+    );
+    for condition in [
+        "X__c-Y__c in :ids",
+        "X__c+Y__c not in (1,2)",
+        "X__c-Y__c in (select Id from Account)",
+        "X__c-Y__c /*test*/ like 'x'",
+        "X__c+Y__c includes ('x')",
+        "calendar_year(CreatedDate)-X__c > 2",
+        "X__c-calendar_year(CreatedDate) > 2",
+    ] {
+        let query = format!("select Id from Contact where {condition}");
+        assert!(
+            format_text(&query, "soql", &Configuration::default()).is_err(),
+            "{query}"
+        );
     }
 }

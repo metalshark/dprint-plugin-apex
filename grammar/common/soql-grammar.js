@@ -263,7 +263,7 @@ module.exports = {
     ),
   formula_expression: ($) => seq(ci("FORMULA"), "(", $.string_literal, ")"),
   calculated_field: ($) =>
-    seq($._value_expression, choice("+", "-"), $._value_expression),
+    seq($.field_identifier, choice("+", "-"), $.field_identifier),
 
   _comparison: ($) => choice($._value_comparison, $._set_comparison),
 
