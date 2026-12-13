@@ -88,6 +88,7 @@ Additional observations from inspecting 25 focused comments and follow-up probes
 | `{@link Math#add(int, int) Add numbers}` | Target and label appear together | Rust displays the label and keeps the target. Salesforce documents overload parameter types. The free-form label here is an extension. |
 | Paragraphs and multiline parameter prose | Flattened into spaces | Rust retains paragraph breaks. Display text cannot reconstruct the markup. |
 | `@group Utilities Helper methods` | Entire line is the group | Rust agrees. The six IMO group names are style conventions. |
+| A single closing brace inside a quoted link title or HTML label | Jorje ended the link early, dropped the brace from the text and left the outer closing brace in the description | Rust treats braces as text until the quote or anchor closes. Salesforce documents both link forms without specifying this edge case. |
 | Unclosed link before a parameter | Later parameter recovered | Rust also recovers the parameter and preserves the malformed source. |
 
 ## Reproduction

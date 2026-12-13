@@ -825,3 +825,18 @@ fn multiline_see_targets_keep_source_ranges_and_stop_at_the_next_tag() {
     assert_eq!(doc.tags[2].subject, None);
     assert_eq!(doc.tags[3].description, "Later)");
 }
+
+#[test]
+fn apexdoc_link_text_can_describe_braces() {
+    let raw = r#"/** Résumé {@link "Close } here"} or {@link <a href="https://example.org">Open { here</a>}.
+ * @see Other
+ */"#;
+    let doc = ApexDoc::parse(raw).unwrap();
+    assert_eq!(doc.description, "Résumé Close } here or Open { here.");
+    assert_eq!(
+        &raw[doc.inline[0].range.clone()],
+        r#"{@link "Close } here"}"#
+    );
+    assert_eq!(doc.inline[1].display_text(), Some("Open { here"));
+    assert_eq!(doc.tags[0].subject, Some("Other"));
+}
