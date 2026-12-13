@@ -174,13 +174,13 @@ module.exports = {
   type_of_clause: ($) =>
     seq(
       ci("TYPEOF"),
-      choice($.identifier, $.dotted_identifier),
+      $.field_identifier,
       repeat1($.when_expression),
       optional($.else_expression),
       ci("END"),
     ),
   when_expression: ($) =>
-    seq(ci("WHEN"), $.identifier, ci("THEN"), $.field_list),
+    seq(ci("WHEN"), field("name", $.identifier), ci("THEN"), $.field_list),
   else_expression: ($) => seq(ci("ELSE"), $.field_list),
 
   // GROUP BY
@@ -406,8 +406,7 @@ module.exports = {
 
   dotted_identifier: ($) => seq(fieldName($), repeat1(seq(".", $.identifier))),
   field_identifier: ($) => choice(fieldName($), $.dotted_identifier),
-  field_list: ($) =>
-    seq(commaJoined1(choice($.identifier, $.dotted_identifier))),
+  field_list: ($) => commaJoined1($.field_identifier),
 
   all_rows_clause: ($) => ci("ALL ROWS"),
 

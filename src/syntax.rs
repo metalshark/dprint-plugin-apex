@@ -172,6 +172,13 @@ fn context_error<'a>(n: Node<'a>, text: &str) -> Option<(Node<'a>, &'static str)
                 return Some((name, "Expected System.runAs before a block"));
             }
         }
+        // TYPEOF branch object names follow Apex identifier rules.
+        "when_expression" => {
+            let name = field("name")?;
+            if reserved(raw(name), false) {
+                return Some((name, "Reserved TYPEOF object name"));
+            }
+        }
         "class_declaration"
         | "enum_constant"
         | "interface_declaration"

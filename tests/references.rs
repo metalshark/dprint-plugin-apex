@@ -881,3 +881,34 @@ fn soql_subtotals_own_the_whole_grouping_list() {
         }
     }
 }
+
+#[test]
+fn typeof_distinguishes_object_names_from_fields() {
+    let query = "select typeof e.What when First then Owner.Name, Fields else Account.First end from Event e";
+    stable(
+        "soql",
+        &[(
+            query,
+            "TYPEOF e.What WHEN First THEN Owner.Name, Fields ELSE Account.First END",
+        )],
+    );
+    stable(
+        "apex",
+        &[(
+            &format!("return [{query}];"),
+            "WHEN First THEN Owner.Name, Fields",
+        )],
+    );
+    for body in [
+        "First when Account then Name",
+        "What when select then Name",
+        "What when Account then First",
+        "What when Account then Name else Last",
+    ] {
+        let query = format!("select typeof {body} end from Event");
+        assert!(
+            format_text(&query, "soql", &Configuration::default()).is_err(),
+            "{query}"
+        );
+    }
+}
