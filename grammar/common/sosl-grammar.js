@@ -31,7 +31,6 @@ module.exports = {
       ci("NAME"),
       ci("PHONE"),
       ci("SIDEBAR"),
-      $.identifier,
     ),
 
   term_separator_start: () => "{",
