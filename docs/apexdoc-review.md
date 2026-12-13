@@ -10,6 +10,8 @@ Across 28 code blocks I extracted 31 complete documentation comments, removed HT
 
 The constructs guide recommends documenting every parameter and non-void return. The current lint rules check supplied tags but do not enforce completeness. Triggers can have standard documentation tags. Apex annotations in examples, such as `@AuraEnabled` or `@IsTest`, belong to the embedded source.
 
+The guide allows block tag content on subsequent lines. Jorje and Rust both recognize a parameter name, exception type, group or reference on the first populated continuation line. Rust keeps byte offsets into the original comment, including after non-ASCII prose and mixed line endings. An empty tag stops at the next block tag.
+
 ## Formatting an embedded example
 
 The [ApexDoc formatter](../src/apexdoc.rs) extracts each closed, nonempty code tag and formats its contents once as anonymous Apex. A method comment indented two columns at width 80 gives the snippet 75 columns. The other five columns hold the indentation and ` * `. Tabs count by configured indentation width. The snippet printer receives only the reduced width and handles indentation internal to the Apex code. It returns plain Apex. The enclosing formatter saves each replacement with its original byte range, then writes the comment in source order. It owns the comment indentation, star margins, blank lines and final line endings. It can expand the tag delimiters without reformatting its contents.
