@@ -172,8 +172,40 @@ pub(crate) fn embedded_search(node: Node) -> bool {
 enum SwitchValue<'a> {
     Null,
     Number(i64),
-    String(&'a str),
+    String(std::borrow::Cow<'a, str>),
+    Verbatim(&'a str),
     Enum(String),
+}
+
+// Decode once for comparison only. Keep the quotes in both borrowed and owned keys.
+fn switch_string(literal: &str) -> SwitchValue<'_> {
+    if !literal.contains('\\') {
+        return SwitchValue::String(literal.into());
+    }
+    let mut units = literal.encode_utf16();
+    let decoded = std::iter::from_fn(|| {
+        let unit = units.next()?;
+        if unit != b'\\' as u16 {
+            return Some(unit);
+        }
+        // The ordinary string grammar guarantees complete escapes.
+        Some(match (units.next()? as u8).to_ascii_lowercase() {
+            b'u' => units.by_ref().take(4).try_fold(0, |value, digit| {
+                Some((value << 4) | (digit as u8 as char).to_digit(16)? as u16)
+            })?,
+            b'n' => 10,
+            b'r' => 13,
+            b't' => 9,
+            b'b' => 8,
+            b'f' => 12,
+            b's' => 32,
+            other => other as u16,
+        })
+    });
+    match char::decode_utf16(decoded).collect::<Result<String, _>>() {
+        Ok(value) => SwitchValue::String(value.into()),
+        Err(_) => SwitchValue::Verbatim(literal),
+    }
 }
 
 fn switch_value<'a>(node: Node, text: &'a str) -> Option<SwitchValue<'a>> {
@@ -181,7 +213,8 @@ fn switch_value<'a>(node: Node, text: &'a str) -> Option<SwitchValue<'a>> {
     let number = |n| raw(n).trim_end_matches(['l', 'L']).parse::<i64>().ok();
     Some(match node.kind() {
         "null_literal" => SwitchValue::Null,
-        "string_literal" | "multi_line_string_literal" => SwitchValue::String(raw(node)),
+        "string_literal" => switch_string(raw(node)),
+        "multi_line_string_literal" => SwitchValue::Verbatim(raw(node)),
         "identifier" => SwitchValue::Enum(raw(node).to_ascii_lowercase()),
         "int" => SwitchValue::Number(number(node)?),
         "unary_expression" => {
