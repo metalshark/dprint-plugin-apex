@@ -705,3 +705,33 @@ fn soql_preserves_calendar_values_without_normalizing_them() {
         check_query_literal(value, true);
     }
 }
+
+#[test]
+fn soql_reserved_aliases_leave_qualified_names_available() {
+    let reserved = "AND ASC DESC EXCLUDES FIRST FROM GROUP HAVING IN INCLUDES LAST LIKE
+                    LIMIT NOT NULL NULLS OR SELECT USING WHERE WITH";
+    for word in reserved.split_whitespace().chain(["bind", "Java"]) {
+        for query in [
+            format!("SELECT Id FROM Account AS {word}"),
+            format!("SELECT COUNT(Id) {word} FROM Account"),
+        ] {
+            assert!(
+                format_text(&query, "soql", &Configuration::default()).is_err(),
+                "{query}"
+            );
+        }
+    }
+    stable(
+        "soql",
+        &[
+            (
+                "select g.First, g.Bind, g.Java, g.Includes, g.Excludes from Group g",
+                "FROM Group g",
+            ),
+            (
+                "select Name, count(Id) total from Group group by Name",
+                "GROUP BY Name",
+            ),
+        ],
+    );
+}
